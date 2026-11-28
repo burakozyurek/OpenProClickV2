@@ -846,13 +846,13 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         lblDeviceTitle = makeLabel("Razer Pro Click V2", frame: NSRect(x: 16, y: 12, width: 450, height: 26), font: .boldSystemFont(ofSize: 18), color: Self.razerGreen)
         cardBat.addSubview(lblDeviceTitle)
 
-        lblConnectionBadge = makeLabel("2.4GHz Wireless • PID_00D1 • FW v1.00", frame: NSRect(x: 16, y: 42, width: 340, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textSecondary)
+        lblConnectionBadge = makeLabel("2.4GHz Wireless • PID_00D1 • FW v1.00", frame: NSRect(x: 16, y: 42, width: 238, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textSecondary)
         cardBat.addSubview(lblConnectionBadge)
 
         lblBatteryBig = makeLabel("--%", frame: NSRect(x: 520, y: 8, width: 168, height: 34), font: .boldSystemFont(ofSize: 26), color: Self.textPrimary, align: .right)
         cardBat.addSubview(lblBatteryBig)
 
-        lblBatterySub = makeLabel("Reading telemetry...", frame: NSRect(x: 340, y: 42, width: 348, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textSecondary, align: .right)
+        lblBatterySub = makeLabel("Reading telemetry...", frame: NSRect(x: 256, y: 42, width: 432, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textSecondary, align: .right)
         cardBat.addSubview(lblBatterySub)
 
         batteryBar = BatteryBarView(frame: NSRect(x: 16, y: 74, width: cardW - 32, height: 16))

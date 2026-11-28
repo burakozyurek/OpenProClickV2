@@ -71,6 +71,23 @@ namespace RazerProClickTray
         [DllImport("psapi.dll")]
         public static extern bool EmptyWorkingSet(IntPtr hProcess);
 
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
+
+        public static void EnableDarkTitleBar(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                int useDark = 1;
+                if (DwmSetWindowAttribute(hwnd, 20, ref useDark, Marshal.SizeOf(typeof(int))) != 0)
+                {
+                    DwmSetWindowAttribute(hwnd, 19, ref useDark, Marshal.SizeOf(typeof(int)));
+                }
+            }
+            catch { }
+        }
+
         [ThreadStatic]
         private static StringBuilder sharedPathBuilder;
 
@@ -1576,6 +1593,12 @@ namespace RazerProClickTray
             base.Dispose(disposing);
         }
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            NativeWin32.EnableDarkTitleBar(this.Handle);
+        }
+
         private void InitializeDashboardUi()
         {
             this.Text = "Razer Pro Click V2 \u2014 Hardware Control Center";
@@ -1618,7 +1641,7 @@ namespace RazerProClickTray
                 Font = fontSmall,
                 ForeColor = TextSecondary,
                 Location = new Point(16, 44),
-                Size = new Size(330, 20),
+                Size = new Size(238, 20),
                 UseMnemonic = false
             };
             cardBattery.Controls.Add(lblConnectionBadge);
@@ -1640,8 +1663,8 @@ namespace RazerProClickTray
                 Text = "Reading telemetry...",
                 Font = fontSmall,
                 ForeColor = TextSecondary,
-                Location = new Point(352, 44),
-                Size = new Size(336, 20),
+                Location = new Point(256, 44),
+                Size = new Size(432, 20),
                 TextAlign = ContentAlignment.MiddleRight,
                 UseMnemonic = false
             };
@@ -1862,8 +1885,9 @@ namespace RazerProClickTray
             cardDpi.Controls.Add(new Label
             {
                 Text = "Onboard Stages:",
-                Location = new Point(16, 102),
-                Size = new Size(104, 22),
+                Font = fontSmall,
+                Location = new Point(16, 103),
+                Size = new Size(106, 20),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
             });
