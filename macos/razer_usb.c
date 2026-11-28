@@ -39,8 +39,17 @@ static int search_int_property_recursive(io_registry_entry_t entry, CFStringRef 
         kIOServicePlane,
         key,
         kCFAllocatorDefault,
-        kIORegistryIterateRecursively | kIORegistryIterateParents
+        kIORegistryIterateRecursively
     );
+    if (!ref) {
+        ref = IORegistryEntrySearchCFProperty(
+            entry,
+            kIOServicePlane,
+            key,
+            kCFAllocatorDefault,
+            kIORegistryIterateRecursively | kIORegistryIterateParents
+        );
+    }
     if (!ref) return 0;
     int ok = 0;
     if (CFGetTypeID(ref) == CFNumberGetTypeID()) {
@@ -353,12 +362,12 @@ int razer_mac_query_ble_status(int *out_percent, int *out_is_vertical) {
     if (out_percent) *out_percent = -1;
     if (out_is_vertical) *out_is_vertical = 0;
 
-    const char *classes[2] = { "AppleDeviceManagementHIDEventService", "IOHIDDevice" };
+    const char *classes[3] = { "AppleDeviceManagementHIDEventService", "IOHIDDevice", "IOBluetoothHIDDriver" };
     int found_ble = 0;
     int best_bat = -1;
     int is_vert = 0;
 
-    for (int c = 0; c < 2; c++) {
+    for (int c = 0; c < 3; c++) {
         CFMutableDictionaryRef matching = IOServiceMatching(classes[c]);
         if (!matching) continue;
 
