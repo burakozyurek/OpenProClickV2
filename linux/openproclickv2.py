@@ -237,7 +237,8 @@ class RazerLinuxHid:
             cap_path = os.path.join(ps, "capacity")
             try:
                 model = open(model_path, "r", encoding="utf-8", errors="ignore").read().strip() if os.path.exists(model_path) else ""
-                if "pro click" not in model.lower():
+                ml = model.lower()
+                if "pro click" not in ml and "pcv2" not in ml:
                     continue
                 cap = int(open(cap_path, "r", encoding="utf-8").read().strip())
                 return {

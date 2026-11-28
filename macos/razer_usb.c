@@ -377,9 +377,17 @@ int razer_mac_query_ble_status(int *out_percent, int *out_is_vertical) {
             );
 
             bool match_prod = (prodRef && CFGetTypeID(prodRef) == CFStringGetTypeID() &&
-                               cfstring_contains_ci((CFStringRef)prodRef, "Pro Click"));
+                               (cfstring_contains_ci((CFStringRef)prodRef, "Pro Click") ||
+                                cfstring_contains_ci((CFStringRef)prodRef, "PCV2")));
             bool match_bt = (transRef && CFGetTypeID(transRef) == CFStringGetTypeID() &&
                              cfstring_contains_ci((CFStringRef)transRef, "Bluetooth"));
+
+            int vid = 0;
+            if (!match_prod && match_bt &&
+                search_int_property_recursive(entry, CFSTR("VendorID"), &vid) &&
+                (vid == 0x068E || vid == RAZER_VID)) {
+                match_prod = true;
+            }
 
             if (match_prod && match_bt) {
                 found_ble = 1;

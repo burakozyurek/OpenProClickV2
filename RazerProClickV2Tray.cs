@@ -641,7 +641,9 @@ namespace RazerProClickTray
                     string foundName = null;
                     bool? isConnected = null;
                     int bat = -1;
-                    bool hasRazerVid = instId.IndexOf("1532", StringComparison.OrdinalIgnoreCase) >= 0;
+                    bool hasRazerBleId = instId.IndexOf("1532", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                         instId.IndexOf("VID&02068E_PID&00D2", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                         instId.IndexOf("VID&02068E_PID&00C9", StringComparison.OrdinalIgnoreCase) >= 0;
 
                     for (int depth = 0; depth < 4 && cur != 0; depth++)
                     {
@@ -650,21 +652,30 @@ namespace RazerProClickTray
                             string fn = GetDevNodeStringProp(cur, ref PKEY_Device_FriendlyName) ??
                                         GetDevNodeStringProp(cur, ref PKEY_Device_BusReportedDesc) ??
                                         GetDevNodeStringProp(cur, ref PKEY_Device_DeviceDesc);
-                            if (!string.IsNullOrEmpty(fn) && fn.IndexOf("Pro Click", StringComparison.OrdinalIgnoreCase) >= 0)
+                            if (!string.IsNullOrEmpty(fn) &&
+                                (fn.IndexOf("Pro Click", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 fn.IndexOf("PCV2", StringComparison.OrdinalIgnoreCase) >= 0))
+                            {
                                 foundName = fn;
+                            }
                         }
                         if (!isConnected.HasValue)
                             isConnected = GetDevNodeConnectedProp(cur);
                         if (bat < 0)
                             bat = GetDevNodeBleBatteryProp(cur);
 
-                        if (!hasRazerVid)
+                        if (!hasRazerBleId)
                         {
                             idSb.Length = 0;
-                            if (CM_Get_Device_IDW(cur, idSb, idSb.Capacity, 0) == 0 &&
-                                idSb.ToString().IndexOf("1532", StringComparison.OrdinalIgnoreCase) >= 0)
+                            if (CM_Get_Device_IDW(cur, idSb, idSb.Capacity, 0) == 0)
                             {
-                                hasRazerVid = true;
+                                string curId = idSb.ToString();
+                                if (curId.IndexOf("1532", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    curId.IndexOf("VID&02068E_PID&00D2", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                    curId.IndexOf("VID&02068E_PID&00C9", StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    hasRazerBleId = true;
+                                }
                             }
                         }
 
@@ -674,8 +685,11 @@ namespace RazerProClickTray
                         cur = parent;
                     }
 
-                    if (foundName == null)
+                    if (foundName == null && !hasRazerBleId)
                         continue;
+
+                    if (foundName == null)
+                        foundName = instId.IndexOf("PID&00C9", StringComparison.OrdinalIgnoreCase) >= 0 ? "Razer Pro Click V2 Vertical" : "Razer Pro Click V2";
 
                     // Ignore paired Bluetooth entries that Windows reports as currently disconnected
                     if (isConnected.HasValue && !isConnected.Value)
