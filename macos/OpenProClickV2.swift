@@ -690,7 +690,7 @@ final class CardView: NSView {
         layer?.backgroundColor = NSColor(srgbRed: 28/255, green: 30/255, blue: 35/255, alpha: 1.0).cgColor
         layer?.borderColor = NSColor(srgbRed: 48/255, green: 52/255, blue: 60/255, alpha: 1.0).cgColor
         layer?.borderWidth = 1.0
-        layer?.cornerRadius = 4.0
+        layer?.cornerRadius = 8.0
     }
 
     required init?(coder: NSCoder) { nil }
@@ -701,12 +701,13 @@ final class BatteryBarView: NSView {
     var isCharging: Bool = false { didSet { needsDisplay = true } }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(srgbRed: 42/255, green: 46/255, blue: 54/255, alpha: 1.0).setFill()
-        bounds.fill()
+        let bgPath = NSBezierPath(roundedRect: bounds, xRadius: 5.0, yRadius: 5.0)
+        NSColor(srgbRed: 38/255, green: 43/255, blue: 52/255, alpha: 1.0).setFill()
+        bgPath.fill()
 
         let clamped = max(0, min(100, percent))
         let fillW = bounds.width * CGFloat(clamped) / 100.0
-        guard fillW > 0 else { return }
+        guard fillW > 2 else { return }
 
         let col: NSColor
         if isCharging {
@@ -719,7 +720,7 @@ final class BatteryBarView: NSView {
             col = NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1.0)
         }
         col.setFill()
-        NSRect(x: 0, y: 0, width: fillW, height: bounds.height).fill()
+        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: fillW, height: bounds.height), xRadius: 5.0, yRadius: 5.0).fill()
     }
 }
 
@@ -830,7 +831,7 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         b.layer?.backgroundColor = NSColor(srgbRed: 40/255, green: 45/255, blue: 55/255, alpha: 1.0).cgColor
         b.layer?.borderColor = NSColor(srgbRed: 58/255, green: 64/255, blue: 76/255, alpha: 1.0).cgColor
         b.layer?.borderWidth = 1.0
-        b.layer?.cornerRadius = 4.0
+        b.layer?.cornerRadius = 5.0
         b.font = NSFont.boldSystemFont(ofSize: 12)
         b.contentTintColor = Self.textPrimary
         return b
@@ -847,16 +848,16 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         root.addSubview(cardHero)
 
         if let appIcon = NSImage(named: "AppIcon") {
-            let iv = NSImageView(frame: NSRect(x: 16, y: 14, width: 44, height: 44))
+            let iv = NSImageView(frame: NSRect(x: 16, y: 12, width: 48, height: 48))
             iv.image = appIcon
             iv.imageScaling = .scaleProportionallyUpOrDown
             cardHero.addSubview(iv)
         }
 
-        lblDeviceTitle = makeLabel("Razer Pro Click V2", frame: NSRect(x: 72, y: 11, width: 340, height: 26), font: .boldSystemFont(ofSize: 18), color: Self.razerGreen)
+        lblDeviceTitle = makeLabel("Razer Pro Click V2", frame: NSRect(x: 76, y: 11, width: 336, height: 26), font: .boldSystemFont(ofSize: 18), color: Self.razerGreen)
         cardHero.addSubview(lblDeviceTitle)
 
-        lblConnectionBadge = makeLabel("2.4GHz Wireless  •  PID_00D1  •  FW v1.00", frame: NSRect(x: 72, y: 41, width: 340, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textSecondary)
+        lblConnectionBadge = makeLabel("2.4GHz Wireless  •  PID_00D1  •  FW v1.00", frame: NSRect(x: 76, y: 41, width: 336, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textSecondary)
         cardHero.addSubview(lblConnectionBadge)
 
         lblBatterySub = makeLabel("Reading telemetry...", frame: NSRect(x: 416, y: 14, width: 300, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textPrimary, align: .right)

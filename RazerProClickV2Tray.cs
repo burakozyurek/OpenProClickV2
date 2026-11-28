@@ -1492,6 +1492,89 @@ namespace RazerProClickTray
         }
     }
 
+    public static class UiDrawHelper
+    {
+        public static GraphicsPath CreateRoundedRectPath(float x, float y, float w, float h, float radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float r = Math.Max(0.5f, Math.Min(radius, Math.Min(w, h) * 0.5f));
+            float d = r * 2f;
+            path.AddArc(x, y, d, d, 180, 90);
+            path.AddArc(x + w - d, y, d, d, 270, 90);
+            path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+            path.AddArc(x, y + h - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+
+    public class DarkRoundButton : Button
+    {
+        private Color fillNormal = Color.FromArgb(36, 40, 48);
+        private Color borderNormal = Color.FromArgb(52, 58, 70);
+        private bool isHovered = false;
+        private bool isPressed = false;
+        private int cornerRadius = 5;
+
+        public Color FillColor
+        {
+            get { return fillNormal; }
+            set { fillNormal = value; Invalidate(); }
+        }
+
+        public Color BorderColor
+        {
+            get { return borderNormal; }
+            set { borderNormal = value; Invalidate(); }
+        }
+
+        public int CornerRadius
+        {
+            get { return cornerRadius; }
+            set { cornerRadius = value; Invalidate(); }
+        }
+
+        public DarkRoundButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            this.FlatStyle = FlatStyle.Flat;
+            this.FlatAppearance.BorderSize = 0;
+            this.Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); isHovered = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); isHovered = false; isPressed = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs mevent) { base.OnMouseDown(mevent); if (mevent.Button == MouseButtons.Left) { isPressed = true; Invalidate(); } }
+        protected override void OnMouseUp(MouseEventArgs mevent) { base.OnMouseUp(mevent); isPressed = false; Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color parentBg = this.Parent != null ? this.Parent.BackColor : Color.FromArgb(25, 28, 34);
+            g.Clear(parentBg);
+
+            Color fill = fillNormal;
+            if (!this.Enabled)
+                fill = Color.FromArgb(30, 33, 40);
+            else if (isPressed)
+                fill = ControlPaint.Dark(fillNormal, 0.08f);
+            else if (isHovered)
+                fill = ControlPaint.Light(fillNormal, 0.08f);
+
+            using (GraphicsPath path = UiDrawHelper.CreateRoundedRectPath(0.5f, 0.5f, this.Width - 2f, this.Height - 2f, cornerRadius))
+            using (SolidBrush br = new SolidBrush(fill))
+            using (Pen pen = new Pen(borderNormal, 1f))
+            {
+                g.FillPath(br, path);
+                g.DrawPath(pen, path);
+            }
+
+            Color fg = this.Enabled ? this.ForeColor : Color.FromArgb(110, 115, 125);
+            TextRenderer.DrawText(g, this.Text, this.Font, new Rectangle(0, 0, this.Width, this.Height), fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+    }
+
     public class DarkSlider : Control
     {
         private int minValue = 0;
@@ -1660,14 +1743,18 @@ namespace RazerProClickTray
                 using (Graphics g = Graphics.FromHwnd(this.Handle))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
+                    Color parentBg = this.Parent != null ? this.Parent.BackColor : Color.FromArgb(25, 28, 34);
+                    g.Clear(parentBg);
+
                     Color bg = Color.FromArgb(36, 40, 48);
                     Color border = (this.Focused || this.DroppedDown) ? Color.FromArgb(68, 214, 44) : Color.FromArgb(58, 64, 76);
+                    using (GraphicsPath path = UiDrawHelper.CreateRoundedRectPath(0.5f, 0.5f, this.Width - 2f, this.Height - 2f, 5f))
                     using (SolidBrush br = new SolidBrush(bg))
                     using (Pen pen = new Pen(border, 1f))
                     using (SolidBrush arrowBr = new SolidBrush(Color.FromArgb(165, 172, 184)))
                     {
-                        g.FillRectangle(br, 0, 0, this.Width, this.Height);
-                        g.DrawRectangle(pen, 0, 0, this.Width - 1, this.Height - 1);
+                        g.FillPath(br, path);
+                        g.DrawPath(pen, path);
 
                         string txt = this.SelectedIndex >= 0 ? this.Items[this.SelectedIndex].ToString() : "";
                         Rectangle textRect = new Rectangle(8, 1, this.Width - 28, this.Height - 2);
@@ -1793,11 +1880,17 @@ namespace RazerProClickTray
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color parentBg = this.Parent != null ? this.Parent.BackColor : Color.FromArgb(25, 28, 34);
+            g.Clear(parentBg);
             Color border = innerBox.Focused ? Color.FromArgb(68, 214, 44) : Color.FromArgb(58, 64, 76);
+            using (GraphicsPath path = UiDrawHelper.CreateRoundedRectPath(0.5f, 0.5f, this.Width - 2f, this.Height - 2f, 5f))
+            using (SolidBrush br = new SolidBrush(this.BackColor))
             using (Pen p = new Pen(border, 1f))
             {
-                e.Graphics.DrawRectangle(p, 0, 0, this.Width - 1, this.Height - 1);
+                g.FillPath(br, path);
+                g.DrawPath(p, path);
             }
         }
     }
@@ -1841,7 +1934,7 @@ namespace RazerProClickTray
         private int currentBarPct = 0;
         private bool currentBarCharging = false;
 
-        private Button[] btnPollRates = new Button[4];
+        private DarkRoundButton[] btnPollRates = new DarkRoundButton[4];
         private readonly int[] pollRateValues = new int[] { 125, 250, 500, 1000 };
         private int stagedPollingRate = 250;
         private CheckBox chkSyncMonitor;
@@ -1853,7 +1946,7 @@ namespace RazerProClickTray
         private DarkSlider sldActiveDpi;
         private DarkNumberBox numActiveDpi;
         private DarkNumberBox[] numStages = new DarkNumberBox[5];
-        private Button[] btnStages = new Button[5];
+        private DarkRoundButton[] btnStages = new DarkRoundButton[5];
         private int selectedStageIndex = 2; // 0-based (Stage 3)
         private bool activeDpiEdited = false;
         private bool stagesEdited = false;
@@ -1869,7 +1962,7 @@ namespace RazerProClickTray
         private DarkSlider sldChromaBrightness;
         private Label lblChromaBrightnessVal;
         private CheckBox chkLowBatRedRgb;
-        private Button btnPickColor;
+        private DarkRoundButton btnPickColor;
         private Color selectedChromaColor = Color.FromArgb(68, 214, 44);
         private bool chromaEdited = false;
 
@@ -1878,9 +1971,9 @@ namespace RazerProClickTray
         private DarkComboBox cmbRefreshInterval;
 
         private Label lblApplyStatus;
-        private Button btnApply;
-        private Button btnDefaults;
-        private Button btnRefreshNow;
+        private DarkRoundButton btnApply;
+        private DarkRoundButton btnDefaults;
+        private DarkRoundButton btnRefreshNow;
 
         public DashboardForm(TrayApplicationContext context)
         {
@@ -1938,6 +2031,17 @@ namespace RazerProClickTray
                 if (formAppIcon != null)
                 {
                     this.Icon = formAppIcon;
+                }
+                Stream resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("OpenProClickV2.icon256.png");
+                if (resStream != null)
+                {
+                    using (resStream)
+                    {
+                        headerIconBmp = new Bitmap(resStream);
+                    }
+                }
+                else if (formAppIcon != null)
+                {
                     headerIconBmp = formAppIcon.ToBitmap();
                 }
             }
@@ -2033,19 +2137,26 @@ namespace RazerProClickTray
             {
                 Location = new Point(16, 74),
                 Size = new Size(fullW - 32, 12),
-                BackColor = Color.FromArgb(38, 43, 52)
+                BackColor = CardBg
             };
             pnlBatteryBar.Paint += (s, e) =>
             {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 int w = pnlBatteryBar.Width;
                 int h = pnlBatteryBar.Height;
+                using (GraphicsPath bgPath = UiDrawHelper.CreateRoundedRectPath(0, 0, w - 1, h - 1, 5f))
+                using (SolidBrush bgBr = new SolidBrush(Color.FromArgb(38, 43, 52)))
+                {
+                    e.Graphics.FillPath(bgBr, bgPath);
+                }
                 int fillW = Math.Max(0, Math.Min(w, (int)Math.Round((currentBarPct / 100.0) * w)));
                 Color barCol = currentBarCharging ? AccentCyan : (currentBarPct <= 15 ? Color.FromArgb(255, 75, 75) : (currentBarPct <= 35 ? Color.FromArgb(255, 200, 40) : RazerGreen));
-                if (fillW > 0)
+                if (fillW > 2)
                 {
+                    using (GraphicsPath fgPath = UiDrawHelper.CreateRoundedRectPath(0, 0, fillW - 1, h - 1, 5f))
                     using (SolidBrush br = new SolidBrush(barCol))
                     {
-                        e.Graphics.FillRectangle(br, 0, 0, fillW, h);
+                        e.Graphics.FillPath(br, fgPath);
                     }
                 }
             };
@@ -2062,24 +2173,22 @@ namespace RazerProClickTray
             for (int i = 0; i < 4; i++)
             {
                 int rate = pollRateValues[i];
-                Button btn = new Button
+                DarkRoundButton btn = new DarkRoundButton
                 {
                     Text = rate + " Hz",
                     Tag = rate,
                     Location = new Point(16 + i * 98, 38),
                     Size = new Size(92, 34),
-                    FlatStyle = FlatStyle.Flat,
-                    BackColor = ControlBg,
+                    FillColor = ControlBg,
+                    BorderColor = CardBorder,
                     ForeColor = TextPrimary,
                     Font = fontBoldBtn,
-                    Cursor = Cursors.Hand,
                     UseMnemonic = false
                 };
-                btn.FlatAppearance.BorderColor = CardBorder;
                 btn.Click += (s, e) =>
                 {
                     if (isPopulating) return;
-                    stagedPollingRate = (int)((Button)s).Tag;
+                    stagedPollingRate = (int)((DarkRoundButton)s).Tag;
                     isPopulating = true;
                     chkSyncMonitor.Checked = false;
                     isPopulating = false;
@@ -2245,24 +2354,22 @@ namespace RazerProClickTray
                 int idx = i;
                 int stgX = 16 + i * 78;
 
-                Button btnStg = new Button
+                DarkRoundButton btnStg = new DarkRoundButton
                 {
                     Text = "Stage " + (i + 1),
                     Tag = idx,
                     Location = new Point(stgX, 126),
                     Size = new Size(74, 26),
-                    FlatStyle = FlatStyle.Flat,
-                    BackColor = ControlBg,
+                    FillColor = ControlBg,
+                    BorderColor = CardBorder,
                     ForeColor = TextSecondary,
                     Font = fontStage,
-                    Cursor = Cursors.Hand,
                     UseMnemonic = false
                 };
-                btnStg.FlatAppearance.BorderColor = CardBorder;
                 btnStg.Click += (s, e) =>
                 {
                     if (isPopulating) return;
-                    selectedStageIndex = (int)((Button)s).Tag;
+                    selectedStageIndex = (int)((DarkRoundButton)s).Tag;
                     UpdateStageButtonHighlights();
                     int stageDpi = numStages[selectedStageIndex].Value;
                     isPopulating = true;
@@ -2404,14 +2511,12 @@ namespace RazerProClickTray
             };
             cardChroma.Controls.Add(cmbChromaEffect);
 
-            btnPickColor = new Button
+            btnPickColor = new DarkRoundButton
             {
                 Text = "Color",
                 Location = new Point(316, 39),
                 Size = new Size(86, 28),
-                FlatStyle = FlatStyle.Flat,
                 Font = fontSmall,
-                Cursor = Cursors.Hand,
                 UseMnemonic = false
             };
             UpdateColorSwatchButton();
@@ -2599,19 +2704,17 @@ namespace RazerProClickTray
             btnDefaults.Click += (s, e) => LoadDefaultsIntoForm();
             this.Controls.Add(btnDefaults);
 
-            btnApply = new Button
+            btnApply = new DarkRoundButton
             {
                 Text = "Apply Changes",
                 Location = new Point(leftX + fullW - 132, barY),
                 Size = new Size(132, 36),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = RazerGreen,
+                FillColor = RazerGreen,
+                BorderColor = RazerGreen,
                 ForeColor = Color.Black,
                 Font = fontBoldBtn,
-                Cursor = Cursors.Hand,
                 UseMnemonic = false
             };
-            btnApply.FlatAppearance.BorderColor = RazerGreen;
             btnApply.Click += (s, e) => ApplyAllSettings();
             this.Controls.Add(btnApply);
 
@@ -2625,10 +2728,10 @@ namespace RazerProClickTray
         private void UpdateColorSwatchButton()
         {
             if (btnPickColor == null) return;
-            btnPickColor.BackColor = selectedChromaColor;
+            btnPickColor.FillColor = selectedChromaColor;
             double lum = 0.299 * selectedChromaColor.R + 0.587 * selectedChromaColor.G + 0.114 * selectedChromaColor.B;
             btnPickColor.ForeColor = lum > 140 ? Color.Black : Color.White;
-            btnPickColor.FlatAppearance.BorderColor = CardBorder;
+            btnPickColor.BorderColor = CardBorder;
         }
 
         private void UpdateStageButtonHighlights()
@@ -2637,9 +2740,9 @@ namespace RazerProClickTray
             {
                 if (btnStages[i] == null) continue;
                 bool active = (i == selectedStageIndex);
-                btnStages[i].BackColor = active ? RazerGreen : ControlBg;
+                btnStages[i].FillColor = active ? RazerGreen : ControlBg;
                 btnStages[i].ForeColor = active ? Color.Black : TextSecondary;
-                btnStages[i].FlatAppearance.BorderColor = active ? RazerGreen : CardBorder;
+                btnStages[i].BorderColor = active ? RazerGreen : CardBorder;
             }
         }
 
@@ -2663,9 +2766,9 @@ namespace RazerProClickTray
             for (int i = 0; i < 4; i++)
             {
                 bool active = (pollRateValues[i] == stagedPollingRate);
-                btnPollRates[i].BackColor = active ? RazerGreen : ControlBg;
+                btnPollRates[i].FillColor = active ? RazerGreen : ControlBg;
                 btnPollRates[i].ForeColor = active ? Color.Black : TextPrimary;
-                btnPollRates[i].FlatAppearance.BorderColor = active ? RazerGreen : CardBorder;
+                btnPollRates[i].BorderColor = active ? RazerGreen : CardBorder;
             }
         }
 
@@ -2833,7 +2936,14 @@ namespace RazerProClickTray
             };
             p.Paint += (s, e) =>
             {
-                e.Graphics.DrawRectangle(penCardBorder, 0, 0, p.Width - 1, p.Height - 1);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.Clear(BgDark);
+                using (GraphicsPath path = UiDrawHelper.CreateRoundedRectPath(0.5f, 0.5f, p.Width - 2f, p.Height - 2f, 8f))
+                using (SolidBrush br = new SolidBrush(CardBg))
+                {
+                    e.Graphics.FillPath(br, path);
+                    e.Graphics.DrawPath(penCardBorder, path);
+                }
             };
             return p;
         }
@@ -2851,22 +2961,19 @@ namespace RazerProClickTray
             };
         }
 
-        private Button CreateSecondaryButton(string text, int x, int y, int w, int h)
+        private DarkRoundButton CreateSecondaryButton(string text, int x, int y, int w, int h)
         {
-            Button b = new Button
+            return new DarkRoundButton
             {
                 Text = text,
                 Location = new Point(x, y),
                 Size = new Size(w, h),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(40, 45, 55),
+                FillColor = Color.FromArgb(40, 45, 55),
+                BorderColor = CardBorder,
                 ForeColor = TextPrimary,
                 Font = fontBoldBtn,
-                Cursor = Cursors.Hand,
                 UseMnemonic = false
             };
-            b.FlatAppearance.BorderColor = CardBorder;
-            return b;
         }
 
         public void RefreshFromContext(bool forceReloadSettings = false)
