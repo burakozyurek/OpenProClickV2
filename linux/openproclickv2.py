@@ -465,8 +465,8 @@ def run_gui():
     cfg = load_config()
     root = tk.Tk()
     root.title("Razer Pro Click V2 — Hardware Control Center (Linux)")
-    root.geometry("736x760")
-    root.configure(bg="#121316")
+    root.geometry("880x686")
+    root.configure(bg="#101216")
     root.resizable(False, False)
 
     # Load multi-size window / taskbar icons (64, 32, 16)
@@ -488,80 +488,105 @@ def run_gui():
             root.iconphoto(True, *icon_refs)
             break
 
-    state = {"status": None, "boost_active": False, "color": cfg["chroma_color"], "poll": cfg["desktop_polling_rate"]}
+    state = {"status": None, "boost_active": False, "color": cfg["chroma_color"], "poll": cfg["desktop_polling_rate"], "stage": 3}
 
-    lbl_title = tk.Label(root, text="Razer Pro Click V2", fg="#44D62C", bg="#1C1E23", font=("Sans", 15, "bold"), anchor="w")
-    lbl_title.place(x=24, y=20, width=450, height=28)
-    lbl_sub = tk.Label(root, text="Reading telemetry...", fg="#9BA0AA", bg="#1C1E23", font=("Sans", 10), anchor="w")
-    lbl_sub.place(x=24, y=50, width=680, height=24)
+    def make_card(x, y, w, h):
+        f = tk.Frame(root, bg="#191C22", highlightbackground="#2E333D", highlightthickness=1)
+        f.place(x=x, y=y, width=w, height=h)
+        return f
 
-    # Polling Rate
-    tk.Label(root, text="POLLING RATE & GAME BOOST", fg="#44D62C", bg="#121316", font=("Sans", 10, "bold")).place(x=24, y=92)
+    # 1. HERO HEADER CARD (x=16, y=14, w=848, h=102)
+    hero = make_card(16, 14, 848, 102)
+    lbl_title = tk.Label(hero, text="Razer Pro Click V2", fg="#44D62C", bg="#191C22", font=("Sans", 15, "bold"), anchor="w")
+    lbl_title.place(x=16, y=10, width=380, height=28)
+    lbl_conn = tk.Label(hero, text="2.4GHz Wireless  •  FW v1.00", fg="#969DAA", bg="#191C22", font=("Sans", 9), anchor="w")
+    lbl_conn.place(x=16, y=40, width=380, height=20)
+    lbl_sub = tk.Label(hero, text="Reading telemetry...", fg="#F0F2F5", bg="#191C22", font=("Sans", 9), anchor="e")
+    lbl_sub.place(x=410, y=12, width=306, height=20)
+    lbl_charged = tk.Label(hero, text="Last Charged: --", fg="#969DAA", bg="#191C22", font=("Sans", 9), anchor="e")
+    lbl_charged.place(x=410, y=40, width=306, height=20)
+    lbl_pct = tk.Label(hero, text="--%", fg="#44D62C", bg="#191C22", font=("Sans", 22, "bold"), anchor="e")
+    lbl_pct.place(x=720, y=10, width=112, height=46)
+    bat_bar_bg = tk.Frame(hero, bg="#262B34")
+    bat_bar_bg.place(x=16, y=74, width=816, height=12)
+    bat_bar_fg = tk.Frame(bat_bar_bg, bg="#44D62C")
+    bat_bar_fg.place(x=0, y=0, width=0, height=12)
+
+    # 2A. TOP-LEFT CARD: POLLING RATE & GAME BOOST (x=16, y=128, w=418, h=204)
+    c_poll = make_card(16, 128, 418, 204)
+    tk.Label(c_poll, text="POLLING RATE & GAME BOOST", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
     poll_btns = {}
 
     def select_poll(r):
         state["poll"] = r
         var_sync.set(False)
         for hz, b in poll_btns.items():
-            b.configure(bg="#44D62C" if hz == r else "#262A31", fg="#000000" if hz == r else "#F0F2F5")
+            b.configure(bg="#44D62C" if hz == r else "#242830", fg="#000000" if hz == r else "#F0F2F5")
 
     for i, hz in enumerate((125, 250, 500, 1000)):
-        b = tk.Button(root, text=f"{hz} Hz ({1000 // hz}ms)", command=lambda h=hz: select_poll(h), relief="flat")
-        b.place(x=24 + i * 174, y=118, width=162, height=34)
+        b = tk.Button(c_poll, text=f"{hz} Hz", command=lambda h=hz: select_poll(h), relief="flat", font=("Sans", 9, "bold"))
+        b.place(x=16 + i * 98, y=38, width=92, height=34)
         poll_btns[hz] = b
 
     disp_hz = detect_display_refresh_hz()
     var_sync = tk.BooleanVar(value=cfg["sync_display"])
     var_boost = tk.BooleanVar(value=cfg["game_boost"])
-    tk.Checkbutton(root, text=f"Sync Desktop Rate with Display Refresh ({disp_hz} Hz -> {closest_supported_rate(disp_hz)} Hz)", variable=var_sync, fg="#F0F2F5", bg="#121316", selectcolor="#262A31").place(x=24, y=162)
-    tk.Checkbutton(root, text="Auto-Maximize to 1000 Hz When Any Game is Active", variable=var_boost, fg="#F0F2F5", bg="#121316", selectcolor="#262A31").place(x=24, y=188)
+    tk.Checkbutton(c_poll, text=f"Sync Desktop Rate with Display ({disp_hz} Hz -> {closest_supported_rate(disp_hz)} Hz)", variable=var_sync, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=84)
+    tk.Checkbutton(c_poll, text="Auto-Boost to 1000 Hz in Games (0% Idle CPU)", variable=var_boost, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=112)
+    lbl_boost = tk.Label(c_poll, text="Game Boost: Standby", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold"), anchor="w")
+    lbl_boost.place(x=16, y=148, width=386, height=22)
 
-    # DPI & 5 Stages
-    tk.Label(root, text="DPI SENSITIVITY & 5 ONBOARD STAGES (100 - 30,000 DPI)", fg="#44D62C", bg="#121316", font=("Sans", 10, "bold")).place(x=24, y=228)
+    # 2B. TOP-RIGHT CARD: DPI SENSITIVITY & 5 STAGES (x=446, y=128, w=418, h=204)
+    c_dpi = make_card(446, 128, 418, 204)
+    tk.Label(c_dpi, text="DPI SENSITIVITY & ONBOARD STAGES", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
+    tk.Label(c_dpi, text="Active Sensitivity (100 – 30,000 DPI):", fg="#969DAA", bg="#191C22").place(x=16, y=40)
     var_dpi = tk.IntVar(value=1600)
-    tk.Scale(root, from_=100, to=30000, resolution=50, orient="horizontal", variable=var_dpi, bg="#121316", fg="#F0F2F5", highlightthickness=0).place(x=24, y=252, width=560)
-    tk.Entry(root, textvariable=var_dpi, bg="#262A31", fg="#F0F2F5").place(x=600, y=268, width=108, height=26)
+    tk.Entry(c_dpi, textvariable=var_dpi, bg="#242830", fg="#F0F2F5", justify="center", relief="flat").place(x=312, y=38, width=90, height=26)
+    tk.Scale(c_dpi, from_=100, to=30000, resolution=50, orient="horizontal", variable=var_dpi, showvalue=False, bg="#191C22", fg="#F0F2F5", troughcolor="#242830", highlightthickness=0).place(x=16, y=72, width=386)
+    tk.Label(c_dpi, text="Onboard Hardware Stages (click stage to activate):", fg="#969DAA", bg="#191C22", font=("Sans", 9)).place(x=16, y=102)
 
-    var_active_stage = tk.IntVar(value=3)
+    stage_btns = []
     stage_vars = [tk.IntVar(value=v) for v in (400, 800, 1600, 3200, 6400)]
+
+    def select_stage(idx_one):
+        state["stage"] = idx_one
+        var_dpi.set(stage_vars[idx_one - 1].get())
+        for j, sb in enumerate(stage_btns):
+            sb.configure(bg="#44D62C" if (j + 1) == idx_one else "#242830", fg="#000000" if (j + 1) == idx_one else "#969DAA")
+
     for i in range(5):
-        tk.Radiobutton(root, text=f"Stage {i + 1}", variable=var_active_stage, value=i + 1, fg="#9BA0AA", bg="#121316", selectcolor="#262A31").place(x=24 + i * 140, y=308)
-        tk.Entry(root, textvariable=stage_vars[i], bg="#262A31", fg="#F0F2F5").place(x=24 + i * 140, y=334, width=120, height=26)
+        sb = tk.Button(c_dpi, text=f"Stage {i + 1}", command=lambda k=i + 1: select_stage(k), relief="flat", font=("Sans", 8, "bold"))
+        sb.place(x=16 + i * 78, y=126, width=74, height=26)
+        stage_btns.append(sb)
+        tk.Entry(c_dpi, textvariable=stage_vars[i], bg="#242830", fg="#F0F2F5", justify="center", relief="flat").place(x=16 + i * 78, y=158, width=74, height=26)
+    select_stage(3)
 
-    # Button Remapping
-    tk.Label(root, text="ONBOARD HARDWARE BUTTON REMAPPING", fg="#44D62C", bg="#121316", font=("Sans", 10, "bold")).place(x=24, y=380)
-    tk.Label(root, text="Thumb Side (4 & 5):", fg="#F0F2F5", bg="#121316").place(x=24, y=410)
-    cmb_thumb = ttk.Combobox(root, values=BUTTON_LABELS, state="readonly")
-    cmb_thumb.current(2)
-    cmb_thumb.place(x=200, y=408, width=390, height=26)
+    # 3. MIDDLE FULL-WIDTH CARD: 2-COLUMN BUTTON REMAPPING (x=16, y=344, w=848, h=106)
+    c_btn = make_card(16, 344, 848, 106)
+    tk.Label(c_btn, text="ONBOARD HARDWARE BUTTON REMAPPING (STORED IN MOUSE FLASH)", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
+    tk.Label(c_btn, text="Thumb Side Buttons (Buttons 4 & 5)", fg="#F0F2F5", bg="#191C22").place(x=16, y=38)
     var_thumb_rev = tk.BooleanVar(value=False)
-    tk.Checkbutton(root, text="Reverse", variable=var_thumb_rev, fg="#9BA0AA", bg="#121316", selectcolor="#262A31").place(x=605, y=408)
+    tk.Checkbutton(c_btn, text="Reverse", variable=var_thumb_rev, fg="#969DAA", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=330, y=36)
+    cmb_thumb = ttk.Combobox(c_btn, values=BUTTON_LABELS, state="readonly")
+    cmb_thumb.current(2)
+    cmb_thumb.place(x=16, y=62, width=392, height=28)
 
-    tk.Label(root, text="Wheel Tilt (L & R):", fg="#F0F2F5", bg="#121316").place(x=24, y=446)
-    cmb_tilt = ttk.Combobox(root, values=BUTTON_LABELS, state="readonly")
-    cmb_tilt.current(0)
-    cmb_tilt.place(x=200, y=444, width=390, height=26)
+    tk.Label(c_btn, text="Scroll Wheel Tilt (Left & Right Tilt)", fg="#F0F2F5", bg="#191C22").place(x=440, y=38)
     var_tilt_rev = tk.BooleanVar(value=False)
-    tk.Checkbutton(root, text="Reverse", variable=var_tilt_rev, fg="#9BA0AA", bg="#121316", selectcolor="#262A31").place(x=605, y=444)
+    tk.Checkbutton(c_btn, text="Reverse", variable=var_tilt_rev, fg="#969DAA", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=754, y=36)
+    cmb_tilt = ttk.Combobox(c_btn, values=BUTTON_LABELS, state="readonly")
+    cmb_tilt.current(0)
+    cmb_tilt.place(x=440, y=62, width=392, height=28)
 
-    # Power & Chroma RGB
-    tk.Label(root, text="POWER SAVING, CHROMA RGB & AUTOSTART", fg="#44D62C", bg="#121316", font=("Sans", 10, "bold")).place(x=24, y=492)
-    tk.Label(root, text="Idle Sleep:", fg="#9BA0AA", bg="#121316").place(x=24, y=524)
-    cmb_idle = ttk.Combobox(root, values=["1 min", "2 min", "3 min", "5 min", "10 min", "15 min"], state="readonly")
-    cmb_idle.current(0)
-    cmb_idle.place(x=105, y=522, width=90, height=26)
-
-    tk.Label(root, text="Low Bat:", fg="#9BA0AA", bg="#121316").place(x=215, y=524)
-    cmb_low = ttk.Combobox(root, values=["5%", "10%", "15%", "20%", "25%", "30%"], state="readonly")
-    cmb_low.current(2)
-    cmb_low.place(x=285, y=522, width=75, height=26)
-
-    tk.Label(root, text="Chroma:", fg="#9BA0AA", bg="#121316").place(x=380, y=524)
-    cmb_rgb = ttk.Combobox(root, values=["Off (Battery Saver)", "Spectrum Cycling", "Wave", "Static Color", "Breathing Color"], state="readonly")
+    # 4A. BOTTOM-LEFT CARD: CHROMA UNDERGLOW LIGHTING (x=16, y=462, w=418, h=158)
+    c_rgb = make_card(16, 462, 418, 158)
+    tk.Label(c_rgb, text="CHROMA UNDERGLOW LIGHTING", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
+    tk.Label(c_rgb, text="Effect:", fg="#969DAA", bg="#191C22").place(x=16, y=42)
+    cmb_rgb = ttk.Combobox(c_rgb, values=["Off (Battery Saver)", "Spectrum Cycling", "Wave", "Static Color", "Breathing Color"], state="readonly")
     cmb_rgb.current(cfg["chroma_effect"])
-    cmb_rgb.place(x=448, y=522, width=200, height=26)
+    cmb_rgb.place(x=76, y=39, width=232, height=28)
 
-    btn_col = tk.Button(root, bg=state["color"], relief="flat")
+    btn_col = tk.Button(c_rgb, text="Color", bg=state["color"], relief="flat")
 
     def pick_col():
         c = colorchooser.askcolor(color=state["color"])[1]
@@ -570,40 +595,66 @@ def run_gui():
             btn_col.configure(bg=c)
 
     btn_col.configure(command=pick_col)
-    btn_col.place(x=660, y=522, width=48, height=26)
+    btn_col.place(x=316, y=39, width=86, height=28)
 
-    tk.Label(root, text="Brightness:", fg="#9BA0AA", bg="#121316").place(x=24, y=566)
+    tk.Label(c_rgb, text="Brightness:", fg="#969DAA", bg="#191C22").place(x=16, y=82)
     var_bright = tk.IntVar(value=cfg["chroma_brightness"])
-    tk.Scale(root, from_=0, to=100, orient="horizontal", variable=var_bright, bg="#121316", fg="#F0F2F5", highlightthickness=0).place(x=105, y=552, width=240)
+    tk.Scale(c_rgb, from_=0, to=100, orient="horizontal", variable=var_bright, bg="#191C22", fg="#F0F2F5", troughcolor="#242830", highlightthickness=0).place(x=96, y=68, width=306)
 
     var_low_red = tk.BooleanVar(value=cfg["low_bat_red_rgb"])
-    tk.Checkbutton(root, text="Red RGB Alert Below Low Bat", variable=var_low_red, fg="#F0F2F5", bg="#121316", selectcolor="#262A31").place(x=380, y=566)
+    tk.Checkbutton(c_rgb, text="Red RGB Alert When Below Low-Battery Threshold", variable=var_low_red, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=118)
+
+    # 4B. BOTTOM-RIGHT CARD: POWER SAVING & AUTOSTART (x=446, y=462, w=418, h=158)
+    c_pwr = make_card(446, 462, 418, 158)
+    tk.Label(c_pwr, text="POWER SAVING & STARTUP", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
+    tk.Label(c_pwr, text="Idle Sleep:", fg="#969DAA", bg="#191C22").place(x=16, y=42)
+    cmb_idle = ttk.Combobox(c_pwr, values=["1 min", "2 min", "3 min", "5 min", "10 min", "15 min"], state="readonly")
+    cmb_idle.current(0)
+    cmb_idle.place(x=92, y=39, width=104, height=28)
+
+    tk.Label(c_pwr, text="Low Bat:", fg="#969DAA", bg="#191C22").place(x=214, y=42)
+    cmb_low = ttk.Combobox(c_pwr, values=["5%", "10%", "15%", "20%", "25%", "30%"], state="readonly")
+    cmb_low.current(2)
+    cmb_low.place(x=284, y=39, width=118, height=28)
+
+    tk.Label(c_pwr, text="Telemetry Poll:", fg="#969DAA", bg="#191C22").place(x=16, y=82)
+    cmb_ref = ttk.Combobox(c_pwr, values=["Every 10 Seconds", "Every 30 Seconds", "Every 1 Minute", "Every 5 Minutes"], state="readonly")
+    cmb_ref.current(1)
+    cmb_ref.place(x=122, y=79, width=280, height=28)
 
     var_autostart = tk.BooleanVar(value=os.path.exists(AUTOSTART_DESKTOP))
-    tk.Checkbutton(root, text="Start Automatically on Login (~/.config/autostart)", variable=var_autostart, fg="#F0F2F5", bg="#121316", selectcolor="#262A31").place(x=24, y=612)
+    tk.Checkbutton(c_pwr, text="Start Automatically on Login (~/.config/autostart)", variable=var_autostart, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=118)
 
-    lbl_apply = tk.Label(root, text="Synced with mouse", fg="#9BA0AA", bg="#121316", anchor="w")
-    lbl_apply.place(x=130, y=696, width=360, height=26)
+    # 5. BOTTOM ACTION BAR (y=634)
+    lbl_apply = tk.Label(root, text="Synced with mouse", fg="#969DAA", bg="#101216", anchor="w")
+    lbl_apply.place(x=132, y=640, width=465, height=24)
 
     def refresh_ui():
         st = RazerLinuxHid.get_status(state["status"])
         state["status"] = st
+        lbl_charged.configure(text=f"Last Charged: {cfg['last_charged_time'] or 'Not recorded yet'}")
         if not st:
             lbl_title.configure(text="Razer Pro Click V2 (Disconnected)")
-            lbl_sub.configure(text="Connect via 2.4GHz receiver, USB-C cable, or Bluetooth LE (check udev rules)")
+            lbl_conn.configure(text="Connect via 2.4GHz receiver, USB-C cable, or Bluetooth LE")
+            lbl_sub.configure(text="Device not found")
+            lbl_pct.configure(text="--%")
+            bat_bar_fg.place(x=0, y=0, width=0, height=12)
             return
         if st["is_charging"]:
             cfg["last_charged_time"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             save_config(cfg)
-        chg_t = f" • Last Charged: {cfg['last_charged_time']}" if cfg["last_charged_time"] else ""
-        lbl_title.configure(text=f"{st['device_name']} — {st['battery_percent']}%")
-        lbl_sub.configure(
-            text=f"{st['connection_mode']} • FW {st['firmware']} • {'Charging' if st['is_charging'] else 'Discharging'} • {st['polling_rate_hz']} Hz • {st['dpi_x']} DPI{chg_t}"
-        )
+            lbl_charged.configure(text=f"Last Charged: {cfg['last_charged_time']}")
+        pct = st["battery_percent"]
+        lbl_title.configure(text=st["device_name"])
+        lbl_conn.configure(text=f"{st['connection_mode']}  •  FW {st['firmware']}")
+        lbl_pct.configure(text=f"{pct}%")
+        mv_txt = f"  •  {st['battery_mv'] / 1000.0:.2f} V ({st['battery_mv']} mV)" if st.get("battery_mv", 0) > 0 else ""
+        lbl_sub.configure(text=f"{'Charging' if st['is_charging'] else 'Discharging'}{mv_txt}  •  Raw {st['battery_raw']}/255")
+        bat_bar_fg.place(x=0, y=0, width=int(round(816 * max(0, min(100, pct)) / 100.0)), height=12)
         var_dpi.set(st["dpi_x"])
         for i, v in enumerate(st["dpi_stages"][:5]):
             stage_vars[i].set(v)
-        var_active_stage.set(st["active_dpi_stage"])
+        select_stage(st["active_dpi_stage"])
         select_poll(st["polling_rate_hz"])
 
     def apply_all():
@@ -615,6 +666,7 @@ def run_gui():
         cfg["chroma_color"] = state["color"]
         cfg["chroma_brightness"] = var_bright.get()
         cfg["low_bat_red_rgb"] = var_low_red.get()
+        cfg["refresh_seconds"] = [10, 30, 60, 300][max(0, cmb_ref.current())]
         save_config(cfg)
 
         if var_autostart.get():
@@ -625,7 +677,7 @@ def run_gui():
             os.remove(AUTOSTART_DESKTOP)
 
         RazerLinuxHid.set_polling_rate(rate)
-        RazerLinuxHid.set_dpi_stages(var_active_stage.get(), [v.get() for v in stage_vars])
+        RazerLinuxHid.set_dpi_stages(state["stage"], [v.get() for v in stage_vars])
         RazerLinuxHid.set_dpi(var_dpi.get())
         RazerLinuxHid.set_button_pair(True, cmb_thumb.current() + 1, var_thumb_rev.get())
         RazerLinuxHid.set_button_pair(False, cmb_tilt.current() + 1, var_tilt_rev.get())
@@ -646,7 +698,7 @@ def run_gui():
         var_boost.set(True)
         for i, v in enumerate((400, 800, 1600, 3200, 6400)):
             stage_vars[i].set(v)
-        var_active_stage.set(3)
+        select_stage(3)
         var_dpi.set(1600)
         cmb_thumb.current(2)
         var_thumb_rev.set(False)
@@ -659,11 +711,11 @@ def run_gui():
         btn_col.configure(bg="#44D62C")
         var_bright.set(100)
         var_low_red.set(True)
-        lbl_apply.configure(text="Defaults loaded — click Apply to write to mouse", fg="#FFC332")
+        lbl_apply.configure(text="Defaults loaded — click Apply Changes to write to mouse", fg="#FFC332")
 
-    tk.Button(root, text="Refresh", command=refresh_ui, bg="#2E343E", fg="#F0F2F5", relief="flat").place(x=24, y=692, width=96, height=34)
-    tk.Button(root, text="Defaults", command=load_defaults, bg="#2E343E", fg="#F0F2F5", relief="flat").place(x=488, y=692, width=104, height=34)
-    tk.Button(root, text="Apply", command=apply_all, bg="#44D62C", fg="#000000", font=("Sans", 10, "bold"), relief="flat").place(x=600, y=692, width=108, height=34)
+    tk.Button(root, text="Refresh", command=refresh_ui, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 9, "bold")).place(x=16, y=634, width=104, height=36)
+    tk.Button(root, text="Defaults", command=load_defaults, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 9, "bold")).place(x=610, y=634, width=114, height=36)
+    tk.Button(root, text="Apply Changes", command=apply_all, bg="#44D62C", fg="#000000", font=("Sans", 9, "bold"), relief="flat").place(x=732, y=634, width=132, height=36)
 
     def periodic_tick():
         if cfg["game_boost"]:

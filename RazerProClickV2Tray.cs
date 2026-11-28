@@ -1492,36 +1492,351 @@ namespace RazerProClickTray
         }
     }
 
+    public class DarkSlider : Control
+    {
+        private int minValue = 0;
+        private int maxValue = 100;
+        private int stepSize = 1;
+        private int currentValue = 50;
+        private bool isDragging = false;
+
+        public event EventHandler ValueChanged;
+
+        public int Minimum
+        {
+            get { return minValue; }
+            set { minValue = value; if (currentValue < minValue) currentValue = minValue; Invalidate(); }
+        }
+
+        public int Maximum
+        {
+            get { return maxValue; }
+            set { maxValue = Math.Max(minValue + 1, value); if (currentValue > maxValue) currentValue = maxValue; Invalidate(); }
+        }
+
+        public int Step
+        {
+            get { return stepSize; }
+            set { stepSize = Math.Max(1, value); }
+        }
+
+        public int Value
+        {
+            get { return currentValue; }
+            set
+            {
+                int clamped = Math.Max(minValue, Math.Min(maxValue, value));
+                if (currentValue != clamped)
+                {
+                    currentValue = clamped;
+                    Invalidate();
+                }
+            }
+        }
+
+        public DarkSlider()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            this.Cursor = Cursors.Hand;
+            this.TabStop = true;
+        }
+
+        private void SetValueFromUser(int rawVal)
+        {
+            int snapped = minValue + (int)Math.Round((rawVal - minValue) / (double)stepSize) * stepSize;
+            int clamped = Math.Max(minValue, Math.Min(maxValue, snapped));
+            if (clamped != currentValue)
+            {
+                currentValue = clamped;
+                Invalidate();
+                if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+            }
+        }
+
+        private int XToValue(int x)
+        {
+            int pad = 8;
+            int trackW = Math.Max(1, this.Width - pad * 2);
+            double ratio = Math.Max(0.0, Math.Min(1.0, (x - pad) / (double)trackW));
+            return minValue + (int)Math.Round(ratio * (maxValue - minValue));
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left)
+            {
+                this.Focus();
+                isDragging = true;
+                SetValueFromUser(XToValue(e.X));
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (isDragging && (e.Button & MouseButtons.Left) == MouseButtons.Left)
+            {
+                SetValueFromUser(XToValue(e.X));
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            isDragging = false;
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            int deltaSteps = e.Delta > 0 ? 1 : -1;
+            SetValueFromUser(currentValue + deltaSteps * stepSize);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(this.BackColor);
+
+            int pad = 8;
+            int trackW = Math.Max(2, this.Width - pad * 2);
+            int cy = this.Height / 2;
+            double ratio = (maxValue > minValue) ? (currentValue - minValue) / (double)(maxValue - minValue) : 0.0;
+            int fillW = (int)Math.Round(ratio * trackW);
+            int thumbX = pad + fillW;
+
+            using (SolidBrush trackBg = new SolidBrush(Color.FromArgb(44, 49, 58)))
+            using (SolidBrush trackFg = new SolidBrush(Color.FromArgb(68, 214, 44)))
+            using (SolidBrush thumbFill = new SolidBrush(Color.FromArgb(240, 242, 245)))
+            using (Pen thumbRing = new Pen(Color.FromArgb(68, 214, 44), 2f))
+            {
+                g.FillRectangle(trackBg, pad, cy - 3, trackW, 6);
+                if (fillW > 0)
+                    g.FillRectangle(trackFg, pad, cy - 3, fillW, 6);
+
+                Rectangle thumbRect = new Rectangle(thumbX - 7, cy - 7, 14, 14);
+                g.FillEllipse(thumbFill, thumbRect);
+                g.DrawEllipse(thumbRing, thumbRect);
+            }
+        }
+    }
+
+    public class DarkComboBox : ComboBox
+    {
+        public DarkComboBox()
+        {
+            SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+            this.DropDownStyle = ComboBoxStyle.DropDownList;
+            this.DrawMode = DrawMode.OwnerDrawFixed;
+            this.FlatStyle = FlatStyle.Flat;
+            this.ItemHeight = 21;
+            this.BackColor = Color.FromArgb(36, 40, 48);
+            this.ForeColor = Color.FromArgb(240, 242, 245);
+            this.Cursor = Cursors.Hand;
+        }
+
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= this.Items.Count) return;
+            bool selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            Color bg = selected ? Color.FromArgb(48, 64, 52) : Color.FromArgb(32, 36, 43);
+            Color fg = selected ? Color.FromArgb(68, 214, 44) : Color.FromArgb(240, 242, 245);
+            using (SolidBrush br = new SolidBrush(bg))
+            {
+                e.Graphics.FillRectangle(br, e.Bounds);
+            }
+            string txt = this.Items[e.Index].ToString();
+            Rectangle textRect = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 10, e.Bounds.Height);
+            TextRenderer.DrawText(e.Graphics, txt, this.Font, textRect, fg, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x000F) // WM_PAINT
+            {
+                using (Graphics g = Graphics.FromHwnd(this.Handle))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    Color bg = Color.FromArgb(36, 40, 48);
+                    Color border = (this.Focused || this.DroppedDown) ? Color.FromArgb(68, 214, 44) : Color.FromArgb(58, 64, 76);
+                    using (SolidBrush br = new SolidBrush(bg))
+                    using (Pen pen = new Pen(border, 1f))
+                    using (SolidBrush arrowBr = new SolidBrush(Color.FromArgb(165, 172, 184)))
+                    {
+                        g.FillRectangle(br, 0, 0, this.Width, this.Height);
+                        g.DrawRectangle(pen, 0, 0, this.Width - 1, this.Height - 1);
+
+                        string txt = this.SelectedIndex >= 0 ? this.Items[this.SelectedIndex].ToString() : "";
+                        Rectangle textRect = new Rectangle(8, 1, this.Width - 28, this.Height - 2);
+                        TextRenderer.DrawText(g, txt, this.Font, textRect, this.ForeColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                        int ax = this.Width - 15;
+                        int ay = this.Height / 2 - 2;
+                        Point[] tri = new Point[] { new Point(ax - 4, ay), new Point(ax + 4, ay), new Point(ax, ay + 5) };
+                        g.FillPolygon(arrowBr, tri);
+                    }
+                }
+            }
+        }
+    }
+
+    public class DarkNumberBox : Panel
+    {
+        private readonly TextBox innerBox;
+        private int minValue = 100;
+        private int maxValue = 30000;
+        private int stepSize = 50;
+        private int currentValue = 1600;
+        private bool suppressTextEvent = false;
+
+        public event EventHandler ValueChanged;
+
+        public int Value
+        {
+            get { return currentValue; }
+            set
+            {
+                int clamped = Math.Max(minValue, Math.Min(maxValue, value));
+                currentValue = clamped;
+                suppressTextEvent = true;
+                innerBox.Text = currentValue.ToString();
+                suppressTextEvent = false;
+            }
+        }
+
+        public DarkNumberBox(int min, int max, int step, int initial, Font font)
+        {
+            this.minValue = min;
+            this.maxValue = max;
+            this.stepSize = step;
+            this.currentValue = initial;
+            this.BackColor = Color.FromArgb(36, 40, 48);
+
+            innerBox = new TextBox
+            {
+                BorderStyle = BorderStyle.None,
+                BackColor = Color.FromArgb(36, 40, 48),
+                ForeColor = Color.FromArgb(240, 242, 245),
+                Font = font,
+                TextAlign = HorizontalAlignment.Center,
+                Text = initial.ToString()
+            };
+
+            innerBox.GotFocus += (s, e) => this.Invalidate();
+            innerBox.LostFocus += (s, e) => { CommitText(); this.Invalidate(); };
+            innerBox.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    CommitText();
+                }
+                else if (e.KeyCode == Keys.Up)
+                {
+                    e.SuppressKeyPress = true;
+                    SetUserValue(currentValue + stepSize);
+                }
+                else if (e.KeyCode == Keys.Down)
+                {
+                    e.SuppressKeyPress = true;
+                    SetUserValue(currentValue - stepSize);
+                }
+            };
+            innerBox.MouseWheel += (s, e) =>
+            {
+                SetUserValue(currentValue + (e.Delta > 0 ? stepSize : -stepSize));
+            };
+
+            this.Controls.Add(innerBox);
+            this.Resize += (s, e) => LayoutInner();
+        }
+
+        private void LayoutInner()
+        {
+            int th = innerBox.PreferredHeight;
+            int ty = Math.Max(2, (this.Height - th) / 2);
+            innerBox.Location = new Point(4, ty);
+            innerBox.Width = Math.Max(10, this.Width - 8);
+        }
+
+        private void SetUserValue(int raw)
+        {
+            int clamped = Math.Max(minValue, Math.Min(maxValue, raw));
+            suppressTextEvent = true;
+            innerBox.Text = clamped.ToString();
+            suppressTextEvent = false;
+            if (clamped != currentValue)
+            {
+                currentValue = clamped;
+                if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+            }
+        }
+
+        public void CommitText()
+        {
+            if (suppressTextEvent) return;
+            int parsed;
+            if (int.TryParse(innerBox.Text.Trim(), out parsed))
+            {
+                SetUserValue(parsed);
+            }
+            else
+            {
+                suppressTextEvent = true;
+                innerBox.Text = currentValue.ToString();
+                suppressTextEvent = false;
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Color border = innerBox.Focused ? Color.FromArgb(68, 214, 44) : Color.FromArgb(58, 64, 76);
+            using (Pen p = new Pen(border, 1f))
+            {
+                e.Graphics.DrawRectangle(p, 0, 0, this.Width - 1, this.Height - 1);
+            }
+        }
+    }
+
     public class DashboardForm : Form
     {
         private readonly TrayApplicationContext app;
         private bool isPopulating = false;
         private bool hasPendingChanges = false;
 
-        private static readonly Color BgDark = Color.FromArgb(18, 19, 22);
-        private static readonly Color CardBg = Color.FromArgb(28, 30, 35);
-        private static readonly Color CardBorder = Color.FromArgb(48, 52, 60);
+        private static readonly Color BgDark = Color.FromArgb(16, 18, 22);
+        private static readonly Color CardBg = Color.FromArgb(25, 28, 34);
+        private static readonly Color CardBorder = Color.FromArgb(46, 51, 61);
+        private static readonly Color ControlBg = Color.FromArgb(36, 40, 48);
         private static readonly Color RazerGreen = Color.FromArgb(68, 214, 44);
         private static readonly Color AccentCyan = Color.FromArgb(0, 210, 255);
         private static readonly Color AccentMagenta = Color.FromArgb(230, 90, 255);
         private static readonly Color AccentAmber = Color.FromArgb(255, 195, 50);
         private static readonly Color TextPrimary = Color.FromArgb(240, 242, 245);
-        private static readonly Color TextSecondary = Color.FromArgb(155, 160, 170);
+        private static readonly Color TextSecondary = Color.FromArgb(150, 157, 170);
 
         // Shared GDI resources for this form instance (disposed when window closes)
-        private readonly Font fontTitle = new Font("Segoe UI", 14f, FontStyle.Bold);
+        private readonly Font fontTitle = new Font("Segoe UI", 14.5f, FontStyle.Bold);
         private readonly Font fontBigPct = new Font("Segoe UI", 22f, FontStyle.Bold);
         private readonly Font fontSection = new Font("Segoe UI", 8.5f, FontStyle.Bold);
-        private readonly Font fontBoldBtn = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        private readonly Font fontBoldBtn = new Font("Segoe UI", 9f, FontStyle.Bold);
+        private readonly Font fontRegular = new Font("Segoe UI", 9f, FontStyle.Regular);
         private readonly Font fontSmall = new Font("Segoe UI", 8.5f, FontStyle.Regular);
         private readonly Font fontStage = new Font("Segoe UI", 8f, FontStyle.Bold);
-        private readonly Pen penCardBorder = new Pen(Color.FromArgb(48, 52, 60), 1);
+        private readonly Pen penCardBorder = new Pen(Color.FromArgb(46, 51, 61), 1);
+        private readonly Pen penDivider = new Pen(Color.FromArgb(42, 46, 55), 1);
         private Icon formAppIcon = null;
+        private Bitmap headerIconBmp = null;
 
         private Label lblDeviceTitle;
         private Label lblConnectionBadge;
         private Label lblBatteryBig;
         private Label lblBatterySub;
+        private Label lblLastChargedCard;
         private Panel pnlBatteryBar;
         private int currentBarPct = 0;
         private bool currentBarCharging = false;
@@ -1535,22 +1850,23 @@ namespace RazerProClickTray
         private HashSet<string> stagedCustomGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool customGamesModified = false;
 
-        private TrackBar trkActiveDpi;
-        private NumericUpDown numActiveDpi;
-        private NumericUpDown[] numStages = new NumericUpDown[5];
-        private RadioButton[] radActiveStage = new RadioButton[5];
+        private DarkSlider sldActiveDpi;
+        private DarkNumberBox numActiveDpi;
+        private DarkNumberBox[] numStages = new DarkNumberBox[5];
+        private Button[] btnStages = new Button[5];
+        private int selectedStageIndex = 2; // 0-based (Stage 3)
         private bool activeDpiEdited = false;
         private bool stagesEdited = false;
 
-        private ComboBox cmbThumbMode;
+        private DarkComboBox cmbThumbMode;
         private CheckBox chkThumbReverse;
-        private ComboBox cmbTiltMode;
+        private DarkComboBox cmbTiltMode;
         private CheckBox chkTiltReverse;
 
-        private ComboBox cmbIdleMinutes;
-        private ComboBox cmbLowBatPct;
-        private ComboBox cmbChromaEffect;
-        private TrackBar trkChromaBrightness;
+        private DarkComboBox cmbIdleMinutes;
+        private DarkComboBox cmbLowBatPct;
+        private DarkComboBox cmbChromaEffect;
+        private DarkSlider sldChromaBrightness;
         private Label lblChromaBrightnessVal;
         private CheckBox chkLowBatRedRgb;
         private Button btnPickColor;
@@ -1559,7 +1875,7 @@ namespace RazerProClickTray
 
         private CheckBox chkAutoStart;
         private CheckBox chkStartMinimized;
-        private ComboBox cmbRefreshInterval;
+        private DarkComboBox cmbRefreshInterval;
 
         private Label lblApplyStatus;
         private Button btnApply;
@@ -1581,9 +1897,16 @@ namespace RazerProClickTray
                 fontBigPct.Dispose();
                 fontSection.Dispose();
                 fontBoldBtn.Dispose();
+                fontRegular.Dispose();
                 fontSmall.Dispose();
                 fontStage.Dispose();
                 penCardBorder.Dispose();
+                penDivider.Dispose();
+                if (headerIconBmp != null)
+                {
+                    headerIconBmp.Dispose();
+                    headerIconBmp = null;
+                }
                 if (formAppIcon != null)
                 {
                     formAppIcon.Dispose();
@@ -1602,79 +1925,115 @@ namespace RazerProClickTray
         private void InitializeDashboardUi()
         {
             this.Text = "Razer Pro Click V2 \u2014 Hardware Control Center";
-            this.ClientSize = new Size(736, 808);
+            this.ClientSize = new Size(880, 686);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = BgDark;
             this.ForeColor = TextPrimary;
-            this.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            this.Font = fontRegular;
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
             try
             {
                 formAppIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-                if (formAppIcon != null) this.Icon = formAppIcon;
+                if (formAppIcon != null)
+                {
+                    this.Icon = formAppIcon;
+                    headerIconBmp = formAppIcon.ToBitmap();
+                }
             }
             catch { }
 
-            int cardX = 16;
-            int cardWidth = 704;
-            int y = 14;
+            int leftX = 16;
+            int rightX = 446;
+            int halfW = 418;
+            int fullW = 848;
 
-            // 1. HEADER & BATTERY TELEMETRY CARD
-            Panel cardBattery = CreateCard(cardX, y, cardWidth, 108);
-            this.Controls.Add(cardBattery);
+            // =========================================================================
+            // 1. HERO HEADER CARD (x=16, y=14, w=848, h=102)
+            // =========================================================================
+            Panel cardHero = CreateCard(leftX, 14, fullW, 102);
+            this.Controls.Add(cardHero);
+
+            Panel pnlHeroIcon = new Panel
+            {
+                Location = new Point(16, 14),
+                Size = new Size(44, 44),
+                BackColor = CardBg
+            };
+            pnlHeroIcon.Paint += (s, e) =>
+            {
+                if (headerIconBmp != null)
+                {
+                    e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    e.Graphics.DrawImage(headerIconBmp, new Rectangle(0, 0, 44, 44));
+                }
+            };
+            cardHero.Controls.Add(pnlHeroIcon);
 
             lblDeviceTitle = new Label
             {
                 Text = "Razer Pro Click V2",
                 Font = fontTitle,
                 ForeColor = RazerGreen,
-                Location = new Point(16, 12),
-                Size = new Size(460, 28),
+                Location = new Point(72, 11),
+                Size = new Size(340, 28),
                 UseMnemonic = false
             };
-            cardBattery.Controls.Add(lblDeviceTitle);
+            cardHero.Controls.Add(lblDeviceTitle);
 
             lblConnectionBadge = new Label
             {
-                Text = "2.4GHz Wireless \u2022 PID_00D1 \u2022 FW v1.00",
+                Text = "2.4GHz Wireless  \u2022  PID_00D1  \u2022  FW v1.00",
                 Font = fontSmall,
                 ForeColor = TextSecondary,
-                Location = new Point(16, 44),
-                Size = new Size(238, 20),
+                Location = new Point(74, 41),
+                Size = new Size(340, 18),
                 UseMnemonic = false
             };
-            cardBattery.Controls.Add(lblConnectionBadge);
-
-            lblBatteryBig = new Label
-            {
-                Text = "--%",
-                Font = fontBigPct,
-                ForeColor = TextPrimary,
-                Location = new Point(538, 8),
-                Size = new Size(150, 36),
-                TextAlign = ContentAlignment.MiddleRight,
-                UseMnemonic = false
-            };
-            cardBattery.Controls.Add(lblBatteryBig);
+            cardHero.Controls.Add(lblConnectionBadge);
 
             lblBatterySub = new Label
             {
                 Text = "Reading telemetry...",
                 Font = fontSmall,
-                ForeColor = TextSecondary,
-                Location = new Point(256, 44),
-                Size = new Size(432, 20),
+                ForeColor = TextPrimary,
+                Location = new Point(416, 15),
+                Size = new Size(300, 18),
                 TextAlign = ContentAlignment.MiddleRight,
                 UseMnemonic = false
             };
-            cardBattery.Controls.Add(lblBatterySub);
+            cardHero.Controls.Add(lblBatterySub);
+
+            lblLastChargedCard = new Label
+            {
+                Text = "Last Charged: --",
+                Font = fontSmall,
+                ForeColor = TextSecondary,
+                Location = new Point(416, 41),
+                Size = new Size(300, 18),
+                TextAlign = ContentAlignment.MiddleRight,
+                UseMnemonic = false
+            };
+            cardHero.Controls.Add(lblLastChargedCard);
+
+            lblBatteryBig = new Label
+            {
+                Text = "--%",
+                Font = fontBigPct,
+                ForeColor = RazerGreen,
+                Location = new Point(720, 11),
+                Size = new Size(112, 46),
+                TextAlign = ContentAlignment.MiddleRight,
+                UseMnemonic = false
+            };
+            cardHero.Controls.Add(lblBatteryBig);
 
             pnlBatteryBar = new Panel
             {
                 Location = new Point(16, 74),
-                Size = new Size(cardWidth - 32, 16),
-                BackColor = Color.FromArgb(42, 46, 54)
+                Size = new Size(fullW - 32, 12),
+                BackColor = Color.FromArgb(38, 43, 52)
             };
             pnlBatteryBar.Paint += (s, e) =>
             {
@@ -1690,28 +2049,27 @@ namespace RazerProClickTray
                     }
                 }
             };
-            cardBattery.Controls.Add(pnlBatteryBar);
+            cardHero.Controls.Add(pnlBatteryBar);
 
-            y += 120;
-
-            // 2. POLLING RATE, DISPLAY SYNC & GAMING BOOST CARD
-            Panel cardPoll = CreateCard(cardX, y, cardWidth, 168);
+            // =========================================================================
+            // 2A. TOP-LEFT CARD: POLLING RATE & GAME BOOST (x=16, y=128, w=418, h=204)
+            // =========================================================================
+            Panel cardPoll = CreateCard(leftX, 128, halfW, 204);
             this.Controls.Add(cardPoll);
 
-            cardPoll.Controls.Add(CreateSectionHeader("POLLING RATE & AUTOMATIC GAME BOOST", 16, 12));
+            cardPoll.Controls.Add(CreateSectionHeader("POLLING RATE & GAME BOOST", 16, 12));
 
             for (int i = 0; i < 4; i++)
             {
                 int rate = pollRateValues[i];
-                int ms = 1000 / rate;
                 Button btn = new Button
                 {
-                    Text = string.Format("{0} Hz ({1}ms)", rate, ms),
+                    Text = rate + " Hz",
                     Tag = rate,
-                    Location = new Point(16 + i * 171, 38),
-                    Size = new Size(159, 34),
+                    Location = new Point(16 + i * 98, 38),
+                    Size = new Size(92, 34),
                     FlatStyle = FlatStyle.Flat,
-                    BackColor = Color.FromArgb(38, 42, 49),
+                    BackColor = ControlBg,
                     ForeColor = TextPrimary,
                     Font = fontBoldBtn,
                     Cursor = Cursors.Hand,
@@ -1737,7 +2095,7 @@ namespace RazerProClickTray
 
             chkSyncMonitor = new CheckBox
             {
-                Text = string.Format("Sync Desktop Rate with Display Refresh ({0} Hz Monitor \u2192 {1} Hz)", dispHz, syncHz),
+                Text = string.Format("Sync Desktop Rate with Display ({0} Hz \u2192 {1} Hz)", dispHz, syncHz),
                 Location = new Point(16, 84),
                 AutoSize = true,
                 ForeColor = TextPrimary,
@@ -1758,7 +2116,7 @@ namespace RazerProClickTray
 
             chkGameBoost = new CheckBox
             {
-                Text = "Auto-Maximize to 1000 Hz When Any Game is Active (Event-Driven, 0% Idle CPU)",
+                Text = "Auto-Boost to 1000 Hz in Games (0% Idle CPU)",
                 Location = new Point(16, 110),
                 AutoSize = true,
                 ForeColor = TextPrimary,
@@ -1773,9 +2131,9 @@ namespace RazerProClickTray
 
             lblGameBoostStatus = new Label
             {
-                Text = "Game Boost Status: Standby",
-                Location = new Point(35, 138),
-                Size = new Size(390, 20),
+                Text = "Game Boost: Standby",
+                Location = new Point(16, 138),
+                Size = new Size(386, 18),
                 AutoEllipsis = true,
                 Font = fontSection,
                 ForeColor = RazerGreen,
@@ -1783,7 +2141,7 @@ namespace RazerProClickTray
             };
             cardPoll.Controls.Add(lblGameBoostStatus);
 
-            Button btnAddGame = CreateSecondaryButton("+ Add Game .exe", 432, 134, 124, 26);
+            Button btnAddGame = CreateSecondaryButton("+ Add Game .exe", 16, 164, 188, 26);
             btnAddGame.Font = fontSmall;
             btnAddGame.Click += (s, e) =>
             {
@@ -1805,7 +2163,7 @@ namespace RazerProClickTray
             };
             cardPoll.Controls.Add(btnAddGame);
 
-            Button btnClearGames = CreateSecondaryButton("Clear Custom List", 564, 134, 124, 26);
+            Button btnClearGames = CreateSecondaryButton("Clear Custom List", 214, 164, 188, 26);
             btnClearGames.Font = fontSmall;
             btnClearGames.Click += (s, e) =>
             {
@@ -1815,58 +2173,47 @@ namespace RazerProClickTray
             };
             cardPoll.Controls.Add(btnClearGames);
 
-            y += 180;
-
-            // 3. DPI SENSITIVITY & 5 ONBOARD DPI STAGES CARD
-            Panel cardDpi = CreateCard(cardX, y, cardWidth, 140);
+            // =========================================================================
+            // 2B. TOP-RIGHT CARD: DPI SENSITIVITY & 5 STAGES (x=446, y=128, w=418, h=204)
+            // =========================================================================
+            Panel cardDpi = CreateCard(rightX, 128, halfW, 204);
             this.Controls.Add(cardDpi);
 
-            cardDpi.Controls.Add(CreateSectionHeader("DPI SENSITIVITY & ONBOARD STAGES (100 - 30,000 DPI)", 16, 12));
+            cardDpi.Controls.Add(CreateSectionHeader("DPI SENSITIVITY & ONBOARD STAGES", 16, 12));
 
             cardDpi.Controls.Add(new Label
             {
-                Text = "Current DPI:",
-                Location = new Point(16, 44),
-                Size = new Size(96, 22),
+                Text = "Active Sensitivity (100 \u2013 30,000 DPI):",
+                Location = new Point(16, 42),
+                Size = new Size(280, 20),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
             });
 
-            trkActiveDpi = new TrackBar
+            numActiveDpi = new DarkNumberBox(100, 30000, 50, 1600, fontBoldBtn)
             {
-                Minimum = 100,
-                Maximum = 30000,
-                TickFrequency = 1000,
-                SmallChange = 50,
-                LargeChange = 200,
-                Value = 1600,
-                BackColor = CardBg,
-                Location = new Point(116, 38),
-                Size = new Size(462, 36)
-            };
-            cardDpi.Controls.Add(trkActiveDpi);
-
-            numActiveDpi = new NumericUpDown
-            {
-                Minimum = 100,
-                Maximum = 30000,
-                Increment = 50,
-                Value = 1600,
-                Location = new Point(585, 41),
-                Size = new Size(103, 26),
-                BackColor = Color.FromArgb(38, 42, 49),
-                ForeColor = TextPrimary,
-                BorderStyle = BorderStyle.FixedSingle
+                Location = new Point(312, 37),
+                Size = new Size(90, 27)
             };
             cardDpi.Controls.Add(numActiveDpi);
 
-            trkActiveDpi.Scroll += (s, e) =>
+            sldActiveDpi = new DarkSlider
+            {
+                Minimum = 100,
+                Maximum = 30000,
+                Step = 50,
+                Value = 1600,
+                BackColor = CardBg,
+                Location = new Point(12, 70),
+                Size = new Size(394, 24)
+            };
+            cardDpi.Controls.Add(sldActiveDpi);
+
+            sldActiveDpi.ValueChanged += (s, e) =>
             {
                 if (isPopulating) return;
-                int snapped = (int)Math.Round(trkActiveDpi.Value / 50.0) * 50;
-                snapped = Math.Max(100, Math.Min(30000, snapped));
                 isPopulating = true;
-                numActiveDpi.Value = snapped;
+                numActiveDpi.Value = sldActiveDpi.Value;
                 isPopulating = false;
                 activeDpiEdited = true;
                 MarkPending();
@@ -1876,7 +2223,7 @@ namespace RazerProClickTray
             {
                 if (isPopulating) return;
                 isPopulating = true;
-                trkActiveDpi.Value = (int)numActiveDpi.Value;
+                sldActiveDpi.Value = numActiveDpi.Value;
                 isPopulating = false;
                 activeDpiEdited = true;
                 MarkPending();
@@ -1884,10 +2231,10 @@ namespace RazerProClickTray
 
             cardDpi.Controls.Add(new Label
             {
-                Text = "Onboard Stages:",
+                Text = "Onboard Hardware Stages (click stage to activate):",
                 Font = fontSmall,
-                Location = new Point(16, 103),
-                Size = new Size(106, 20),
+                Location = new Point(16, 102),
+                Size = new Size(386, 18),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
             });
@@ -1895,205 +2242,155 @@ namespace RazerProClickTray
             int[] defaultStg = new int[] { 400, 800, 1600, 3200, 6400 };
             for (int i = 0; i < 5; i++)
             {
-                int stageIdx = i + 1;
-                int stgX = 125 + i * 115;
-                RadioButton rad = new RadioButton
+                int idx = i;
+                int stgX = 16 + i * 78;
+
+                Button btnStg = new Button
                 {
-                    Text = "Stage " + stageIdx,
-                    Tag = stageIdx,
-                    Location = new Point(stgX, 78),
-                    Size = new Size(80, 20),
+                    Text = "Stage " + (i + 1),
+                    Tag = idx,
+                    Location = new Point(stgX, 126),
+                    Size = new Size(74, 26),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = ControlBg,
                     ForeColor = TextSecondary,
                     Font = fontStage,
+                    Cursor = Cursors.Hand,
                     UseMnemonic = false
                 };
-                rad.CheckedChanged += (s, e) =>
+                btnStg.FlatAppearance.BorderColor = CardBorder;
+                btnStg.Click += (s, e) =>
                 {
                     if (isPopulating) return;
-                    RadioButton rBtn = (RadioButton)s;
-                    if (rBtn.Checked)
-                    {
-                        int idx = (int)rBtn.Tag - 1;
-                        int stageDpi = (int)numStages[idx].Value;
-                        isPopulating = true;
-                        numActiveDpi.Value = stageDpi;
-                        trkActiveDpi.Value = stageDpi;
-                        isPopulating = false;
-                        stagesEdited = true;
-                        activeDpiEdited = true;
-                        MarkPending();
-                    }
+                    selectedStageIndex = (int)((Button)s).Tag;
+                    UpdateStageButtonHighlights();
+                    int stageDpi = numStages[selectedStageIndex].Value;
+                    isPopulating = true;
+                    numActiveDpi.Value = stageDpi;
+                    sldActiveDpi.Value = stageDpi;
+                    isPopulating = false;
+                    stagesEdited = true;
+                    activeDpiEdited = true;
+                    MarkPending();
                 };
-                cardDpi.Controls.Add(rad);
-                radActiveStage[i] = rad;
+                cardDpi.Controls.Add(btnStg);
+                btnStages[i] = btnStg;
 
-                NumericUpDown numStg = new NumericUpDown
+                DarkNumberBox boxStg = new DarkNumberBox(100, 30000, 50, defaultStg[i], fontRegular)
                 {
-                    Minimum = 100,
-                    Maximum = 30000,
-                    Increment = 50,
-                    Value = defaultStg[i],
-                    Location = new Point(stgX, 100),
-                    Size = new Size(103, 25),
-                    BackColor = Color.FromArgb(38, 42, 49),
-                    ForeColor = TextPrimary,
-                    BorderStyle = BorderStyle.FixedSingle
+                    Location = new Point(stgX, 158),
+                    Size = new Size(74, 27)
                 };
-                numStg.ValueChanged += (s, e) =>
+                boxStg.ValueChanged += (s, e) =>
                 {
                     if (isPopulating) return;
+                    if (selectedStageIndex == idx)
+                    {
+                        isPopulating = true;
+                        numActiveDpi.Value = boxStg.Value;
+                        sldActiveDpi.Value = boxStg.Value;
+                        isPopulating = false;
+                        activeDpiEdited = true;
+                    }
                     stagesEdited = true;
                     MarkPending();
                 };
-                cardDpi.Controls.Add(numStg);
-                numStages[i] = numStg;
+                cardDpi.Controls.Add(boxStg);
+                numStages[i] = boxStg;
             }
+            UpdateStageButtonHighlights();
 
-            y += 152;
-
-            // 4. ONBOARD BUTTON REMAPPING CARD
-            Panel cardButtons = CreateCard(cardX, y, cardWidth, 106);
+            // =========================================================================
+            // 3. MIDDLE FULL-WIDTH CARD: 2-COLUMN BUTTON REMAPPING (x=16, y=344, w=848, h=106)
+            // =========================================================================
+            Panel cardButtons = CreateCard(leftX, 344, fullW, 106);
+            cardButtons.Paint += (s, e) =>
+            {
+                e.Graphics.DrawLine(penDivider, 424, 38, 424, 92);
+            };
             this.Controls.Add(cardButtons);
 
             cardButtons.Controls.Add(CreateSectionHeader("ONBOARD HARDWARE BUTTON REMAPPING (STORED IN MOUSE FLASH)", 16, 12));
 
             cardButtons.Controls.Add(new Label
             {
-                Text = "Thumb Side Buttons (Buttons 4 & 5):",
-                Location = new Point(16, 43),
-                Size = new Size(245, 22),
+                Text = "Thumb Side Buttons (Buttons 4 & 5)",
+                Location = new Point(16, 38),
+                Size = new Size(290, 20),
                 ForeColor = TextPrimary,
                 UseMnemonic = false
             });
 
-            cmbThumbMode = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(268, 39),
-                Size = new Size(330, 26),
-                BackColor = Color.FromArgb(38, 42, 49),
-                ForeColor = TextPrimary,
-                FlatStyle = FlatStyle.Flat
-            };
-            cmbThumbMode.Items.AddRange(RazerHid.ButtonPairLabels);
-            cmbThumbMode.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
-            cardButtons.Controls.Add(cmbThumbMode);
-
             chkThumbReverse = new CheckBox
             {
                 Text = "Reverse",
-                Location = new Point(608, 42),
-                Size = new Size(80, 22),
+                Location = new Point(340, 38),
+                Size = new Size(72, 20),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
             };
             chkThumbReverse.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
             cardButtons.Controls.Add(chkThumbReverse);
 
+            cmbThumbMode = new DarkComboBox
+            {
+                Location = new Point(16, 62),
+                Size = new Size(392, 28)
+            };
+            cmbThumbMode.Items.AddRange(RazerHid.ButtonPairLabels);
+            cmbThumbMode.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
+            cardButtons.Controls.Add(cmbThumbMode);
+
             cardButtons.Controls.Add(new Label
             {
-                Text = "Scroll Wheel Tilt (Left & Right Tilt):",
-                Location = new Point(16, 75),
-                Size = new Size(245, 22),
+                Text = "Scroll Wheel Tilt (Left & Right Tilt)",
+                Location = new Point(440, 38),
+                Size = new Size(290, 20),
                 ForeColor = TextPrimary,
                 UseMnemonic = false
             });
 
-            cmbTiltMode = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(268, 71),
-                Size = new Size(330, 26),
-                BackColor = Color.FromArgb(38, 42, 49),
-                ForeColor = TextPrimary,
-                FlatStyle = FlatStyle.Flat
-            };
-            cmbTiltMode.Items.AddRange(RazerHid.ButtonPairLabels);
-            cmbTiltMode.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
-            cardButtons.Controls.Add(cmbTiltMode);
-
             chkTiltReverse = new CheckBox
             {
                 Text = "Reverse",
-                Location = new Point(608, 74),
-                Size = new Size(80, 22),
+                Location = new Point(764, 38),
+                Size = new Size(72, 20),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
             };
             chkTiltReverse.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
             cardButtons.Controls.Add(chkTiltReverse);
 
-            y += 118;
-
-            // 5. POWER MANAGEMENT, CHROMA RGB & SYSTEM TRAY SETTINGS CARD
-            Panel cardBottom = CreateCard(cardX, y, cardWidth, 162);
-            this.Controls.Add(cardBottom);
-
-            cardBottom.Controls.Add(CreateSectionHeader("POWER SAVING, CHROMA UNDERGLOW & SYSTEM TRAY SETTINGS", 16, 12));
-
-            cardBottom.Controls.Add(new Label
+            cmbTiltMode = new DarkComboBox
             {
-                Text = "Idle Sleep:",
-                Location = new Point(16, 43),
-                Size = new Size(68, 22),
-                ForeColor = TextSecondary,
-                UseMnemonic = false
-            });
-
-            cmbIdleMinutes = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(86, 39),
-                Size = new Size(92, 26),
-                BackColor = Color.FromArgb(38, 42, 49),
-                ForeColor = TextPrimary,
-                FlatStyle = FlatStyle.Flat
+                Location = new Point(440, 62),
+                Size = new Size(392, 28)
             };
-            foreach (int m in new int[] { 1, 2, 3, 5, 10, 15 })
-                cmbIdleMinutes.Items.Add(m + " min");
-            cmbIdleMinutes.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
-            cardBottom.Controls.Add(cmbIdleMinutes);
+            cmbTiltMode.Items.AddRange(RazerHid.ButtonPairLabels);
+            cmbTiltMode.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
+            cardButtons.Controls.Add(cmbTiltMode);
 
-            cardBottom.Controls.Add(new Label
+            // =========================================================================
+            // 4A. BOTTOM-LEFT CARD: CHROMA UNDERGLOW LIGHTING (x=16, y=462, w=418, h=158)
+            // =========================================================================
+            Panel cardChroma = CreateCard(leftX, 462, halfW, 158);
+            this.Controls.Add(cardChroma);
+
+            cardChroma.Controls.Add(CreateSectionHeader("CHROMA UNDERGLOW LIGHTING", 16, 12));
+
+            cardChroma.Controls.Add(new Label
             {
-                Text = "Low Bat Warn:",
-                Location = new Point(196, 43),
-                Size = new Size(92, 22),
+                Text = "Effect:",
+                Location = new Point(16, 44),
+                Size = new Size(56, 20),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
             });
 
-            cmbLowBatPct = new ComboBox
+            cmbChromaEffect = new DarkComboBox
             {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(290, 39),
-                Size = new Size(76, 26),
-                BackColor = Color.FromArgb(38, 42, 49),
-                ForeColor = TextPrimary,
-                FlatStyle = FlatStyle.Flat
-            };
-            foreach (int p in new int[] { 5, 10, 15, 20, 25, 30 })
-                cmbLowBatPct.Items.Add(p + "%");
-            cmbLowBatPct.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
-            cardBottom.Controls.Add(cmbLowBatPct);
-
-            cardBottom.Controls.Add(new Label
-            {
-                Text = "Chroma RGB:",
-                Location = new Point(384, 43),
-                Size = new Size(86, 22),
-                ForeColor = TextSecondary,
-                UseMnemonic = false
-            });
-
-            cmbChromaEffect = new ComboBox
-            {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(472, 39),
-                Size = new Size(174, 26),
-                BackColor = Color.FromArgb(38, 42, 49),
-                ForeColor = TextPrimary,
-                FlatStyle = FlatStyle.Flat
+                Location = new Point(76, 39),
+                Size = new Size(232, 28)
             };
             cmbChromaEffect.Items.AddRange(new object[] { "Off (Battery Saver)", "Spectrum Cycling", "Wave", "Static Color", "Breathing Color" });
             cmbChromaEffect.SelectedIndex = 1;
@@ -2105,18 +2402,19 @@ namespace RazerProClickTray
                     MarkPending();
                 }
             };
-            cardBottom.Controls.Add(cmbChromaEffect);
+            cardChroma.Controls.Add(cmbChromaEffect);
 
             btnPickColor = new Button
             {
-                Text = "",
-                Location = new Point(654, 39),
-                Size = new Size(34, 25),
-                BackColor = selectedChromaColor,
+                Text = "Color",
+                Location = new Point(316, 39),
+                Size = new Size(86, 28),
                 FlatStyle = FlatStyle.Flat,
-                Cursor = Cursors.Hand
+                Font = fontSmall,
+                Cursor = Cursors.Hand,
+                UseMnemonic = false
             };
-            btnPickColor.FlatAppearance.BorderColor = CardBorder;
+            UpdateColorSwatchButton();
             btnPickColor.Click += (s, e) =>
             {
                 using (ColorDialog cd = new ColorDialog())
@@ -2126,113 +2424,156 @@ namespace RazerProClickTray
                     if (cd.ShowDialog(this) == DialogResult.OK)
                     {
                         selectedChromaColor = cd.Color;
-                        btnPickColor.BackColor = selectedChromaColor;
+                        UpdateColorSwatchButton();
                         chromaEdited = true;
                         MarkPending("Chroma color selected \u2014 click Apply to save");
                     }
                 }
             };
-            cardBottom.Controls.Add(btnPickColor);
+            cardChroma.Controls.Add(btnPickColor);
 
-            chkAutoStart = new CheckBox
+            cardChroma.Controls.Add(new Label
             {
-                Text = "Start Automatically with Windows",
-                Location = new Point(16, 104),
-                AutoSize = true,
-                ForeColor = TextPrimary,
-                UseMnemonic = false
-            };
-            chkAutoStart.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
-            cardBottom.Controls.Add(chkAutoStart);
-
-            chkStartMinimized = new CheckBox
-            {
-                Text = "Start Minimized (System Tray Only)",
-                Location = new Point(34, 128),
-                AutoSize = true,
-                ForeColor = TextSecondary,
-                UseMnemonic = false
-            };
-            chkStartMinimized.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
-            cardBottom.Controls.Add(chkStartMinimized);
-
-            cardBottom.Controls.Add(new Label
-            {
-                Text = "RGB Brightness:",
-                Location = new Point(16, 74),
-                Size = new Size(102, 22),
+                Text = "Brightness:",
+                Location = new Point(16, 83),
+                Size = new Size(74, 20),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
             });
 
-            trkChromaBrightness = new TrackBar
+            sldChromaBrightness = new DarkSlider
             {
                 Minimum = 0,
                 Maximum = 100,
-                TickFrequency = 25,
-                SmallChange = 5,
-                LargeChange = 25,
+                Step = 5,
                 Value = 100,
                 BackColor = CardBg,
-                Location = new Point(118, 69),
-                Size = new Size(195, 32)
+                Location = new Point(92, 80),
+                Size = new Size(262, 24)
             };
-            trkChromaBrightness.Scroll += (s, e) =>
+            sldChromaBrightness.ValueChanged += (s, e) =>
             {
                 if (isPopulating) return;
-                lblChromaBrightnessVal.Text = trkChromaBrightness.Value + "%";
+                lblChromaBrightnessVal.Text = sldChromaBrightness.Value + "%";
                 chromaEdited = true;
                 MarkPending();
             };
-            cardBottom.Controls.Add(trkChromaBrightness);
+            cardChroma.Controls.Add(sldChromaBrightness);
 
             lblChromaBrightnessVal = new Label
             {
                 Text = "100%",
-                Location = new Point(316, 74),
-                Size = new Size(44, 22),
+                Location = new Point(356, 83),
+                Size = new Size(46, 20),
+                TextAlign = ContentAlignment.MiddleRight,
                 ForeColor = TextPrimary,
                 UseMnemonic = false
             };
-            cardBottom.Controls.Add(lblChromaBrightnessVal);
+            cardChroma.Controls.Add(lblChromaBrightnessVal);
 
             chkLowBatRedRgb = new CheckBox
             {
-                Text = "Red RGB Alert Below Low Bat",
-                Location = new Point(384, 74),
+                Text = "Red RGB Alert When Below Low-Battery Threshold",
+                Location = new Point(16, 118),
                 AutoSize = true,
                 ForeColor = TextPrimary,
                 UseMnemonic = false
             };
             chkLowBatRedRgb.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
-            cardBottom.Controls.Add(chkLowBatRedRgb);
+            cardChroma.Controls.Add(chkLowBatRedRgb);
 
-            cardBottom.Controls.Add(new Label
+            // =========================================================================
+            // 4B. BOTTOM-RIGHT CARD: POWER SAVING & SYSTEM TRAY (x=446, y=462, w=418, h=158)
+            // =========================================================================
+            Panel cardPower = CreateCard(rightX, 462, halfW, 158);
+            this.Controls.Add(cardPower);
+
+            cardPower.Controls.Add(CreateSectionHeader("POWER SAVING & SYSTEM TRAY", 16, 12));
+
+            cardPower.Controls.Add(new Label
             {
-                Text = "Battery Refresh Interval:",
-                Location = new Point(384, 106),
-                Size = new Size(148, 22),
+                Text = "Idle Sleep:",
+                Location = new Point(16, 44),
+                Size = new Size(68, 20),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
             });
 
-            cmbRefreshInterval = new ComboBox
+            cmbIdleMinutes = new DarkComboBox
             {
-                DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(536, 102),
-                Size = new Size(152, 26),
-                BackColor = Color.FromArgb(38, 42, 49),
-                ForeColor = TextPrimary,
-                FlatStyle = FlatStyle.Flat
+                Location = new Point(88, 39),
+                Size = new Size(106, 28)
+            };
+            foreach (int m in new int[] { 1, 2, 3, 5, 10, 15 })
+                cmbIdleMinutes.Items.Add(m + " min");
+            cmbIdleMinutes.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
+            cardPower.Controls.Add(cmbIdleMinutes);
+
+            cardPower.Controls.Add(new Label
+            {
+                Text = "Low Bat Warn:",
+                Location = new Point(210, 44),
+                Size = new Size(88, 20),
+                ForeColor = TextSecondary,
+                UseMnemonic = false
+            });
+
+            cmbLowBatPct = new DarkComboBox
+            {
+                Location = new Point(302, 39),
+                Size = new Size(100, 28)
+            };
+            foreach (int p in new int[] { 5, 10, 15, 20, 25, 30 })
+                cmbLowBatPct.Items.Add(p + "%");
+            cmbLowBatPct.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
+            cardPower.Controls.Add(cmbLowBatPct);
+
+            cardPower.Controls.Add(new Label
+            {
+                Text = "Telemetry Poll:",
+                Location = new Point(16, 84),
+                Size = new Size(98, 20),
+                ForeColor = TextSecondary,
+                UseMnemonic = false
+            });
+
+            cmbRefreshInterval = new DarkComboBox
+            {
+                Location = new Point(118, 79),
+                Size = new Size(284, 28)
             };
             cmbRefreshInterval.Items.AddRange(new object[] { "Every 10 Seconds", "Every 30 Seconds", "Every 1 Minute", "Every 5 Minutes" });
             cmbRefreshInterval.SelectedIndexChanged += (s, e) => { if (!isPopulating) MarkPending(); };
-            cardBottom.Controls.Add(cmbRefreshInterval);
+            cardPower.Controls.Add(cmbRefreshInterval);
 
-            y += 174;
+            chkAutoStart = new CheckBox
+            {
+                Text = "Start with Windows",
+                Location = new Point(16, 118),
+                AutoSize = true,
+                ForeColor = TextPrimary,
+                UseMnemonic = false
+            };
+            chkAutoStart.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
+            cardPower.Controls.Add(chkAutoStart);
 
-            // 6. BOTTOM ACTION BAR (REFRESH | STATUS | DEFAULTS | APPLY)
-            btnRefreshNow = CreateSecondaryButton("Refresh", cardX, y, 92, 32);
+            chkStartMinimized = new CheckBox
+            {
+                Text = "Start Minimized to Tray",
+                Location = new Point(204, 118),
+                AutoSize = true,
+                ForeColor = TextSecondary,
+                UseMnemonic = false
+            };
+            chkStartMinimized.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
+            cardPower.Controls.Add(chkStartMinimized);
+
+            // =========================================================================
+            // 5. BOTTOM ACTION BAR (y=634, h=36)
+            // =========================================================================
+            int barY = 634;
+
+            btnRefreshNow = CreateSecondaryButton("Refresh", leftX, barY, 104, 36);
             btnRefreshNow.Click += (s, e) =>
             {
                 app.ForceRefreshStatusSync(true);
@@ -2244,8 +2585,8 @@ namespace RazerProClickTray
             lblApplyStatus = new Label
             {
                 Text = "Synced with mouse",
-                Location = new Point(cardX + 102, y + 7),
-                Size = new Size(370, 20),
+                Location = new Point(leftX + 116, barY + 9),
+                Size = new Size(465, 20),
                 AutoEllipsis = true,
                 ForeColor = TextSecondary,
                 Font = fontSmall,
@@ -2253,16 +2594,16 @@ namespace RazerProClickTray
             };
             this.Controls.Add(lblApplyStatus);
 
-            btnDefaults = CreateSecondaryButton("Defaults", cardX + cardWidth - 224, y, 106, 32);
+            btnDefaults = CreateSecondaryButton("Defaults", leftX + fullW - 254, barY, 114, 36);
             btnDefaults.Font = fontBoldBtn;
             btnDefaults.Click += (s, e) => LoadDefaultsIntoForm();
             this.Controls.Add(btnDefaults);
 
             btnApply = new Button
             {
-                Text = "Apply",
-                Location = new Point(cardX + cardWidth - 110, y),
-                Size = new Size(110, 32),
+                Text = "Apply Changes",
+                Location = new Point(leftX + fullW - 132, barY),
+                Size = new Size(132, 36),
                 FlatStyle = FlatStyle.Flat,
                 BackColor = RazerGreen,
                 ForeColor = Color.Black,
@@ -2281,6 +2622,27 @@ namespace RazerProClickTray
             };
         }
 
+        private void UpdateColorSwatchButton()
+        {
+            if (btnPickColor == null) return;
+            btnPickColor.BackColor = selectedChromaColor;
+            double lum = 0.299 * selectedChromaColor.R + 0.587 * selectedChromaColor.G + 0.114 * selectedChromaColor.B;
+            btnPickColor.ForeColor = lum > 140 ? Color.Black : Color.White;
+            btnPickColor.FlatAppearance.BorderColor = CardBorder;
+        }
+
+        private void UpdateStageButtonHighlights()
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                if (btnStages[i] == null) continue;
+                bool active = (i == selectedStageIndex);
+                btnStages[i].BackColor = active ? RazerGreen : ControlBg;
+                btnStages[i].ForeColor = active ? Color.Black : TextSecondary;
+                btnStages[i].FlatAppearance.BorderColor = active ? RazerGreen : CardBorder;
+            }
+        }
+
         private void SetStatusLabel(string text, Color color)
         {
             if (lblApplyStatus != null)
@@ -2293,7 +2655,7 @@ namespace RazerProClickTray
         private void MarkPending(string customMessage = null)
         {
             hasPendingChanges = true;
-            SetStatusLabel(customMessage ?? "Unsaved changes \u2014 click Apply to save", AccentAmber);
+            SetStatusLabel(customMessage ?? "Unsaved changes \u2014 click Apply Changes to save", AccentAmber);
         }
 
         private void UpdatePollButtonHighlights()
@@ -2301,7 +2663,7 @@ namespace RazerProClickTray
             for (int i = 0; i < 4; i++)
             {
                 bool active = (pollRateValues[i] == stagedPollingRate);
-                btnPollRates[i].BackColor = active ? RazerGreen : Color.FromArgb(38, 42, 49);
+                btnPollRates[i].BackColor = active ? RazerGreen : ControlBg;
                 btnPollRates[i].ForeColor = active ? Color.Black : TextPrimary;
                 btnPollRates[i].FlatAppearance.BorderColor = active ? RazerGreen : CardBorder;
             }
@@ -2324,10 +2686,11 @@ namespace RazerProClickTray
                 for (int i = 0; i < 5; i++)
                 {
                     numStages[i].Value = defaultStg[i];
-                    radActiveStage[i].Checked = (i == 2);
                 }
+                selectedStageIndex = 2;
+                UpdateStageButtonHighlights();
                 numActiveDpi.Value = 1600;
-                trkActiveDpi.Value = 1600;
+                sldActiveDpi.Value = 1600;
                 activeDpiEdited = true;
                 stagesEdited = true;
 
@@ -2340,8 +2703,8 @@ namespace RazerProClickTray
                 cmbLowBatPct.SelectedIndex = 2;
                 cmbChromaEffect.SelectedIndex = 1;
                 selectedChromaColor = RazerGreen;
-                btnPickColor.BackColor = selectedChromaColor;
-                trkChromaBrightness.Value = 100;
+                UpdateColorSwatchButton();
+                sldChromaBrightness.Value = 100;
                 lblChromaBrightnessVal.Text = "100%";
                 chkLowBatRedRgb.Checked = true;
                 chromaEdited = true;
@@ -2355,11 +2718,14 @@ namespace RazerProClickTray
                 isPopulating = false;
             }
 
-            MarkPending("Defaults loaded \u2014 click Apply to write to mouse");
+            MarkPending("Defaults loaded \u2014 click Apply Changes to write to mouse");
         }
 
         private void ApplyAllSettings()
         {
+            numActiveDpi.CommitText();
+            for (int i = 0; i < 5; i++) numStages[i].CommitText();
+
             btnApply.Enabled = false;
             SetStatusLabel("Applying settings to mouse...", AccentCyan);
             Application.DoEvents();
@@ -2383,19 +2749,18 @@ namespace RazerProClickTray
 
                 if (stagesEdited)
                 {
-                    int activeStg = 1;
+                    int activeStg = selectedStageIndex + 1;
                     int[] vals = new int[5];
                     for (int i = 0; i < 5; i++)
                     {
-                        vals[i] = (int)numStages[i].Value;
-                        if (radActiveStage[i].Checked) activeStg = i + 1;
+                        vals[i] = numStages[i].Value;
                     }
                     RazerHid.SetDpiStages(activeStg, vals);
                     stagesEdited = false;
                 }
                 if (activeDpiEdited)
                 {
-                    RazerHid.SetDpi((int)numActiveDpi.Value);
+                    RazerHid.SetDpi(numActiveDpi.Value);
                     activeDpiEdited = false;
                 }
 
@@ -2426,8 +2791,8 @@ namespace RazerProClickTray
                 app.SetLowBatRedRgbFromUi(chkLowBatRedRgb.Checked);
                 if (chromaEdited && cmbChromaEffect.SelectedIndex >= 0)
                 {
-                    byte brightByte = (byte)Math.Round((trkChromaBrightness.Value / 100.0) * 255.0);
-                    app.SetPreferredChromaFromUi(cmbChromaEffect.SelectedIndex, selectedChromaColor, trkChromaBrightness.Value);
+                    byte brightByte = (byte)Math.Round((sldChromaBrightness.Value / 100.0) * 255.0);
+                    app.SetPreferredChromaFromUi(cmbChromaEffect.SelectedIndex, selectedChromaColor, sldChromaBrightness.Value);
                     RazerHid.SetChromaLighting(cmbChromaEffect.SelectedIndex, selectedChromaColor, brightByte);
                     chromaEdited = false;
                 }
@@ -2494,7 +2859,7 @@ namespace RazerProClickTray
                 Location = new Point(x, y),
                 Size = new Size(w, h),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(46, 52, 62),
+                BackColor = Color.FromArgb(40, 45, 55),
                 ForeColor = TextPrimary,
                 Font = fontBoldBtn,
                 Cursor = Cursors.Hand,
@@ -2520,19 +2885,21 @@ namespace RazerProClickTray
 
                 if (!app.AutoGameBoostEnabled)
                 {
-                    lblGameBoostStatus.Text = "Game Boost Status: Disabled";
+                    lblGameBoostStatus.Text = "Game Boost: Disabled";
                     lblGameBoostStatus.ForeColor = TextSecondary;
                 }
                 else if (app.IsGameBoostActive)
                 {
-                    lblGameBoostStatus.Text = "Game Boost Status: ACTIVE (1000 Hz \u2014 " + app.ActiveGameName + ")";
+                    lblGameBoostStatus.Text = "Game Boost: ACTIVE (1000 Hz \u2014 " + app.ActiveGameName + ")";
                     lblGameBoostStatus.ForeColor = AccentMagenta;
                 }
                 else
                 {
-                    lblGameBoostStatus.Text = string.Format("Game Boost Status: Standby (Desktop {0} Hz \u2192 In-Game 1000 Hz)", app.DesktopPollingRate);
+                    lblGameBoostStatus.Text = string.Format("Game Boost: Standby ({0} Hz Desktop \u2192 1000 Hz In-Game)", app.DesktopPollingRate);
                     lblGameBoostStatus.ForeColor = RazerGreen;
                 }
+
+                lblLastChargedCard.Text = "Last Charged: " + (!string.IsNullOrEmpty(app.LastChargedTime) ? app.LastChargedTime : "Not recorded yet");
 
                 if (st == null)
                 {
@@ -2547,8 +2914,8 @@ namespace RazerProClickTray
                 {
                     lblDeviceTitle.Text = st.DeviceName;
                     lblConnectionBadge.Text = st.IsBluetooth
-                        ? "Bluetooth LE (HOGP) \u2022 Onboard Profile Active"
-                        : string.Format("{0} \u2022 PID_{1:X4} \u2022 FW {2}", st.ConnectionMode, st.ProductId, st.FirmwareVersion);
+                        ? "Bluetooth LE (HOGP)  \u2022  Onboard Profile Active"
+                        : string.Format("{0}  \u2022  PID_{1:X4}  \u2022  FW {2}", st.ConnectionMode, st.ProductId, st.FirmwareVersion);
 
                     int shownPct = app.DisplayedBatteryPercent;
                     currentBarPct = shownPct;
@@ -2558,16 +2925,15 @@ namespace RazerProClickTray
                     lblBatteryBig.Text = shownPct + "%";
                     lblBatteryBig.ForeColor = st.IsCharging ? AccentCyan : (shownPct <= 15 ? Color.FromArgb(255, 80, 80) : RazerGreen);
 
-                    string chgTimeStr = !string.IsNullOrEmpty(app.LastChargedTime) ? (" \u2022 Last Charged: " + app.LastChargedTime) : "";
                     if (st.IsBluetooth)
                     {
-                        lblBatterySub.Text = "Bluetooth Battery Service \u2022 ~125 Hz BLE" + chgTimeStr;
+                        lblBatterySub.Text = "Bluetooth Battery Service  \u2022  ~125 Hz BLE";
                     }
                     else
                     {
                         string stateStr = (!st.IsAwake && st.BatteryRaw == 0) ? "Sleeping (Idle)" : (st.IsCharging ? "Charging" : "Discharging");
-                        string mvStr = st.BatteryMillivolts > 0 ? string.Format(" \u2022 {0} mV ({1:F2} V)", st.BatteryMillivolts, st.BatteryMillivolts / 1000.0) : "";
-                        lblBatterySub.Text = string.Format("{0} \u2022 Raw {1}/255{2}{3}", stateStr, st.BatteryRaw, mvStr, chgTimeStr);
+                        string mvStr = st.BatteryMillivolts > 0 ? string.Format("  \u2022  {0:F2} V ({1} mV)", st.BatteryMillivolts / 1000.0, st.BatteryMillivolts) : "";
+                        lblBatterySub.Text = string.Format("{0}{1}  \u2022  Raw {2}/255", stateStr, mvStr, st.BatteryRaw);
                     }
                 }
 
@@ -2591,9 +2957,9 @@ namespace RazerProClickTray
                 if (app.PreferredChromaEffect >= 0 && app.PreferredChromaEffect < cmbChromaEffect.Items.Count)
                     cmbChromaEffect.SelectedIndex = app.PreferredChromaEffect;
                 selectedChromaColor = app.PreferredChromaColor;
-                btnPickColor.BackColor = selectedChromaColor;
-                trkChromaBrightness.Value = Math.Max(0, Math.Min(100, app.PreferredChromaBrightness));
-                lblChromaBrightnessVal.Text = trkChromaBrightness.Value + "%";
+                UpdateColorSwatchButton();
+                sldChromaBrightness.Value = Math.Max(0, Math.Min(100, app.PreferredChromaBrightness));
+                lblChromaBrightnessVal.Text = sldChromaBrightness.Value + "%";
                 chkLowBatRedRgb.Checked = app.LowBatRedRgbEnabled;
 
                 int[] secs = new int[] { 10, 30, 60, 300 };
@@ -2609,7 +2975,7 @@ namespace RazerProClickTray
                 {
                     if (st.DpiX >= 100 && st.DpiX <= 30000)
                     {
-                        trkActiveDpi.Value = st.DpiX;
+                        sldActiveDpi.Value = st.DpiX;
                         numActiveDpi.Value = st.DpiX;
                     }
 
@@ -2620,8 +2986,10 @@ namespace RazerProClickTray
                             int v = i < st.DpiStageCount ? st.DpiStages[i] : 1600;
                             if (v >= 100 && v <= 30000)
                                 numStages[i].Value = v;
-                            radActiveStage[i].Checked = (st.ActiveDpiStage == (i + 1));
                         }
+                        if (st.ActiveDpiStage >= 1 && st.ActiveDpiStage <= 5)
+                            selectedStageIndex = st.ActiveDpiStage - 1;
+                        UpdateStageButtonHighlights();
                     }
 
                     if (st.ThumbButtonsMode >= 1 && st.ThumbButtonsMode <= RazerHid.ButtonPairLabels.Length)
