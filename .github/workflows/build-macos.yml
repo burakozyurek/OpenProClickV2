@@ -1,0 +1,28 @@
+name: Build macOS Apple Silicon (ARM64)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'macos/**'
+      - '.github/workflows/build-macos.yml'
+  workflow_dispatch:
+
+jobs:
+  build-macos-arm64:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Apple Silicon .app bundle
+        working-directory: macos
+        run: |
+          chmod +x build_macos_arm64.sh
+          ./build_macos_arm64.sh
+          zip -r ../OpenProClickV2-macos-arm64.zip OpenProClickV2.app
+
+      - name: Upload macOS ARM64 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenProClickV2-macos-arm64
+          path: OpenProClickV2-macos-arm64.zip
