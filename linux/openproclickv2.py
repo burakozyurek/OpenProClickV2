@@ -1,0 +1,690 @@
+#!/usr/bin/env python3
+"""
+OpenProClickV2 for Linux (x86_64 & ARM64)
+Standalone Hardware Control Center & CLI for Razer Pro Click V2 / Vertical.
+Talks directly to /dev/hidraw* via Linux ioctl HIDIOCSFEATURE / HIDIOCGFEATURE
+(Wired USB-C + 2.4GHz Wireless) and /sys/class/power_supply (Bluetooth LE),
+with zero dependency on OpenRazer or third-party daemons.
+"""
+
+import argparse
+import datetime
+import fcntl
+import glob
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+
+VID_RAZER = 0x1532
+TX_ID = 0x1F
+
+SUPPORTED_PIDS = {
+    0x00D0: ("Razer Pro Click V2", "Wired USB-C", True),
+    0x00D1: ("Razer Pro Click V2", "2.4GHz Wireless", False),
+    0x00C7: ("Razer Pro Click V2 Vertical", "Wired USB-C", True),
+    0x00C8: ("Razer Pro Click V2 Vertical", "2.4GHz Wireless", False),
+}
+
+BUTTON_LABELS = [
+    "Horizontal: Scroll Left / Right",
+    "Vertical: Scroll Down / Up",
+    "Browser: Back / Forward (Default)",
+    "Keyboard: Page Up / Page Down",
+    "Keyboard: Home / End",
+    "Keyboard: Arrow Up / Arrow Down",
+    "Keyboard: Arrow Left / Arrow Right",
+    "Media: Volume Down / Volume Up",
+    "Media: Previous / Next Track",
+    "Browser: Zoom Out / Zoom In (Ctrl - / +)",
+]
+
+CONFIG_PATH = os.path.expanduser("~/.config/openproclickv2/config.json")
+AUTOSTART_DESKTOP = os.path.expanduser("~/.config/autostart/openproclickv2.desktop")
+
+
+def _ioc(dir_bits, type_ch, nr, size):
+    return (dir_bits << 30) | (size << 16) | (ord(type_ch) << 8) | nr
+
+
+def hidiocsfeature(length):
+    return _ioc(3, "H", 0x06, length)
+
+
+def hidiocgfeature(length):
+    return _ioc(3, "H", 0x07, length)
+
+
+def load_config():
+    defaults = {
+        "desktop_polling_rate": 250,
+        "sync_display": False,
+        "game_boost": True,
+        "refresh_seconds": 30,
+        "chroma_effect": 1,
+        "chroma_color": "#44D62C",
+        "chroma_brightness": 100,
+        "low_bat_red_rgb": True,
+        "last_charged_time": "",
+        "custom_games": [],
+    }
+    try:
+        if os.path.exists(CONFIG_PATH):
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                defaults.update(data)
+    except Exception:
+        pass
+    return defaults
+
+
+def save_config(cfg):
+    try:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2)
+    except Exception:
+        pass
+
+
+def detect_display_refresh_hz():
+    try:
+        out = subprocess.check_output(["xrandr", "--current"], stderr=subprocess.DEVNULL, text=True, timeout=1.5)
+        for line in out.splitlines():
+            if "*" in line:
+                m = re.search(r"(\d+(?:\.\d+)?)\*", line)
+                if m:
+                    return max(60, int(round(float(m.group(1)))))
+    except Exception:
+        pass
+    return 60
+
+
+def closest_supported_rate(display_hz):
+    for r in (125, 250, 500, 1000):
+        if r >= display_hz:
+            return r
+    return 1000
+
+
+def detect_active_linux_game(custom_games):
+    try:
+        win_id = subprocess.check_output(["xdotool", "getactivewindow"], stderr=subprocess.DEVNULL, text=True, timeout=0.6).strip()
+        pid = subprocess.check_output(["xdotool", "getwindowpid", win_id], stderr=subprocess.DEVNULL, text=True, timeout=0.6).strip()
+        exe = os.path.realpath(f"/proc/{pid}/exe")
+        name = os.path.basename(exe)
+        lower_exe = exe.lower()
+        for cg in custom_games:
+            if cg.lower() == name.lower():
+                return name
+        for marker in ("/steamapps/common/", "/heroic/", "/lutris/", "/games/", "wine-preloader", "wine64-preloader"):
+            if marker in lower_exe:
+                return name
+    except Exception:
+        pass
+    return None
+
+
+class RazerLinuxHid:
+    _lock = threading.Lock()
+
+    @staticmethod
+    def _find_hidraw_candidates():
+        wired = []
+        wireless = []
+        for sys_path in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+            uevent_file = os.path.join(sys_path, "device", "uevent")
+            if not os.path.exists(uevent_file):
+                continue
+            try:
+                with open(uevent_file, "r", encoding="utf-8", errors="ignore") as f:
+                    txt = f.read()
+            except Exception:
+                continue
+
+            # Format: HID_ID=0003:00001532:000000D1 (0003 = USB)
+            m = re.search(r"HID_ID=([0-9A-Fa-f]{4}):0*([0-9A-Fa-f]{4}):0*([0-9A-Fa-f]{4})", txt)
+            if not m:
+                continue
+            bus = int(m.group(1), 16)
+            vid = int(m.group(2), 16)
+            pid = int(m.group(3), 16)
+            if bus != 0x0003 or vid != VID_RAZER or pid not in SUPPORTED_PIDS:
+                continue
+
+            # Prefer interface 0 (input0 / MI_00) first
+            phys_m = re.search(r"HID_PHYS=(.+)", txt)
+            phys = phys_m.group(1).strip() if phys_m else ""
+            prio = 0 if phys.endswith("/input0") else 1
+            dev_node = "/dev/" + os.path.basename(sys_path)
+            if SUPPORTED_PIDS[pid][2]:
+                wired.append((prio, dev_node, pid))
+            else:
+                wireless.append((prio, dev_node, pid))
+
+        wired.sort(key=lambda x: x[0])
+        wireless.sort(key=lambda x: x[0])
+        return [(d, p) for _, d, p in (wired + wireless)]
+
+    @staticmethod
+    def _build_report_91(cmd_class, cmd_id, data_size, args=()):
+        buf = bytearray(91)
+        buf[0] = 0x00  # Report ID 0
+        buf[1] = 0x00  # Status: New Command
+        buf[2] = TX_ID
+        buf[6] = data_size
+        buf[7] = cmd_class
+        buf[8] = cmd_id
+        for i, b in enumerate(args[:80]):
+            buf[9 + i] = b & 0xFF
+        crc = 0
+        for i in range(3, 89):
+            crc ^= buf[i]
+        buf[89] = crc
+        return buf
+
+    @classmethod
+    def _transact_locked(cls, cmd_class, cmd_id, data_size, args=(), retries=4):
+        candidates = cls._find_hidraw_candidates()
+        if not candidates:
+            return None, 0, 0
+
+        req = cls._build_report_91(cmd_class, cmd_id, data_size, args)
+        for dev_node, pid in candidates:
+            try:
+                fd = os.open(dev_node, os.O_RDWR)
+            except OSError:
+                continue
+            try:
+                for _ in range(retries):
+                    send_buf = bytearray(req)
+                    try:
+                        fcntl.ioctl(fd, hidiocsfeature(91), send_buf, True)
+                    except OSError:
+                        time.sleep(0.04)
+                        continue
+
+                    time.sleep(0.075)
+                    resp = bytearray(91)
+                    try:
+                        fcntl.ioctl(fd, hidiocgfeature(91), resp, True)
+                    except OSError:
+                        time.sleep(0.04)
+                        continue
+
+                    status = resp[1]
+                    if resp[2] == TX_ID and resp[7] == cmd_class and resp[8] == cmd_id:
+                        if status == 0x02:
+                            crc = 0
+                            for i in range(3, 89):
+                                crc ^= resp[i]
+                            if resp[89] == crc:
+                                return resp, pid, 1
+                        elif status == 0x04:
+                            return None, pid, -1
+                    time.sleep(0.05)
+            finally:
+                os.close(fd)
+        return None, candidates[0][1], 0
+
+    @staticmethod
+    def _query_ble_status(previous=None):
+        # Scan Linux power_supply & BlueZ HID entries for Pro Click V2 over Bluetooth LE
+        for ps in glob.glob("/sys/class/power_supply/*"):
+            model_path = os.path.join(ps, "model_name")
+            cap_path = os.path.join(ps, "capacity")
+            try:
+                model = open(model_path, "r", encoding="utf-8", errors="ignore").read().strip() if os.path.exists(model_path) else ""
+                if "pro click" not in model.lower():
+                    continue
+                cap = int(open(cap_path, "r", encoding="utf-8").read().strip())
+                return {
+                    "device_name": "Razer Pro Click V2 Vertical" if "vertical" in model.lower() else "Razer Pro Click V2",
+                    "connection_mode": "Bluetooth LE",
+                    "product_id": 0xB71E,
+                    "battery_percent": max(0, min(100, cap)),
+                    "battery_raw": int(round(cap / 100.0 * 255.0)),
+                    "battery_mv": 0,
+                    "is_charging": False,
+                    "polling_rate_hz": 125,
+                    "dpi_x": previous.get("dpi_x", 1600) if previous else 1600,
+                    "active_dpi_stage": previous.get("active_dpi_stage", 3) if previous else 3,
+                    "dpi_stages": previous.get("dpi_stages", [400, 800, 1600, 3200, 6400]) if previous else [400, 800, 1600, 3200, 6400],
+                    "idle_seconds": previous.get("idle_seconds", 60) if previous else 60,
+                    "low_bat_pct": previous.get("low_bat_pct", 15) if previous else 15,
+                    "firmware": "BLE",
+                    "is_awake": True,
+                    "is_bluetooth": True,
+                    "thumb_mode": previous.get("thumb_mode", 3) if previous else 3,
+                    "thumb_rev": previous.get("thumb_rev", False) if previous else False,
+                    "tilt_mode": previous.get("tilt_mode", 1) if previous else 1,
+                    "tilt_rev": previous.get("tilt_rev", False) if previous else False,
+                }
+            except Exception:
+                continue
+        return None
+
+    @staticmethod
+    def decode_rate(code):
+        return {0x01: 1000, 0x02: 500, 0x04: 250, 0x08: 125}.get(code, 0)
+
+    @staticmethod
+    def encode_rate(hz):
+        return {1000: 0x01, 500: 0x02, 250: 0x04, 125: 0x08}.get(hz, 0x04)
+
+    @classmethod
+    def set_polling_rate(cls, hz):
+        with cls._lock:
+            code = cls.encode_rate(hz)
+            _, _, st = cls._transact_locked(0x00, 0x05, 0x01, [code])
+            return st == 1
+
+    @classmethod
+    def set_dpi(cls, dpi):
+        with cls._lock:
+            d = max(100, min(30000, int(dpi)))
+            _, _, st = cls._transact_locked(0x04, 0x05, 0x07, [0x01, (d >> 8) & 0xFF, d & 0xFF, (d >> 8) & 0xFF, d & 0xFF, 0, 0])
+            return st == 1
+
+    @classmethod
+    def set_dpi_stages(cls, active_stage, stages):
+        with cls._lock:
+            cnt = min(5, len(stages))
+            act = max(1, min(cnt, int(active_stage)))
+            args = [0] * 0x26
+            args[0] = 0x01
+            args[1] = act
+            args[2] = cnt
+            for i in range(cnt):
+                v = max(100, min(30000, int(stages[i])))
+                off = 3 + i * 7
+                args[off] = i + 1
+                args[off + 1] = (v >> 8) & 0xFF
+                args[off + 2] = v & 0xFF
+                args[off + 3] = (v >> 8) & 0xFF
+                args[off + 4] = v & 0xFF
+            _, _, st = cls._transact_locked(0x04, 0x06, 0x26, args)
+            ad = max(100, min(30000, int(stages[act - 1])))
+            cls._transact_locked(0x04, 0x05, 0x07, [0x01, (ad >> 8) & 0xFF, ad & 0xFF, (ad >> 8) & 0xFF, ad & 0xFF, 0, 0])
+            return st == 1
+
+    @classmethod
+    def set_idle_time(cls, seconds):
+        with cls._lock:
+            s = max(60, min(900, int(seconds)))
+            _, _, st = cls._transact_locked(0x07, 0x03, 0x02, [(s >> 8) & 0xFF, s & 0xFF])
+            return st == 1
+
+    @classmethod
+    def set_low_bat_threshold(cls, pct):
+        with cls._lock:
+            p = max(5, min(30, int(pct)))
+            raw = int(round((p / 100.0) * 255.0))
+            _, _, st = cls._transact_locked(0x07, 0x01, 0x01, [raw])
+            return st == 1
+
+    @classmethod
+    def set_chroma(cls, mode, hex_color="#44D62C", brightness_pct=100):
+        with cls._lock:
+            hc = hex_color.lstrip("#")
+            r, g, b = int(hc[0:2], 16), int(hc[2:4], 16), int(hc[4:6], 16)
+            br = int(round(max(0, min(100, brightness_pct)) / 100.0 * 255.0))
+            cls._transact_locked(0x0F, 0x04, 0x03, [0x01, 0x00, br])
+            if mode == 0:
+                sz, args = 0x06, [0x01, 0x00, 0x00, 0, 0, 0]
+            elif mode == 1:
+                sz, args = 0x06, [0x01, 0x00, 0x03, 0, 0, 0]
+            elif mode == 2:
+                sz, args = 0x06, [0x01, 0x00, 0x04, 0x01, 0x28, 0]
+            elif mode == 3:
+                sz, args = 0x09, [0x01, 0x00, 0x01, 0, 0, 0x01, r, g, b]
+            else:
+                sz, args = 0x09, [0x01, 0x00, 0x02, 0x01, 0, 0x01, r, g, b]
+            _, _, st = cls._transact_locked(0x0F, 0x02, sz, args)
+            return st == 1
+
+    @staticmethod
+    def _button_payloads(mode, rev):
+        table = {
+            1: ([0x0E, 0x03, 0x68, 0x00, 0x14], [0x0E, 0x03, 0x69, 0x00, 0x14]),
+            2: ([0x01, 0x01, 0x0A, 0x00, 0x00], [0x01, 0x01, 0x09, 0x00, 0x00]),
+            3: ([0x01, 0x01, 0x04, 0x00, 0x00], [0x01, 0x01, 0x05, 0x00, 0x00]),
+            4: ([0x02, 0x02, 0x00, 0x4B, 0x00], [0x02, 0x02, 0x00, 0x4E, 0x00]),
+            5: ([0x02, 0x02, 0x00, 0x4A, 0x00], [0x02, 0x02, 0x00, 0x4D, 0x00]),
+            6: ([0x02, 0x02, 0x00, 0x52, 0x00], [0x02, 0x02, 0x00, 0x51, 0x00]),
+            7: ([0x02, 0x02, 0x00, 0x50, 0x00], [0x02, 0x02, 0x00, 0x4F, 0x00]),
+            8: ([0x0A, 0x02, 0x00, 0xEA, 0x00], [0x0A, 0x02, 0x00, 0xE9, 0x00]),
+            9: ([0x0A, 0x02, 0x00, 0xB6, 0x00], [0x0A, 0x02, 0x00, 0xB5, 0x00]),
+            10: ([0x02, 0x02, 0x01, 0x56, 0x00], [0x02, 0x02, 0x01, 0x57, 0x00]),
+        }
+        a, b = table.get(mode, table[3])
+        return (b, a) if rev else (a, b)
+
+    @classmethod
+    def set_button_pair(cls, is_thumb, mode, rev):
+        with cls._lock:
+            btn_a, btn_b = (0x04, 0x05) if is_thumb else (0x34, 0x35)
+            act_a, act_b = cls._button_payloads(mode, rev)
+            ok = True
+            for prof in (0x01, 0x00):
+                for layer in (0x00, 0x01):
+                    _, _, s1 = cls._transact_locked(0x02, 0x0C, 0x0A, [prof, btn_a, layer] + act_a + [0, 0])
+                    _, _, s2 = cls._transact_locked(0x02, 0x0C, 0x0A, [prof, btn_b, layer] + act_b + [0, 0])
+                    if prof == 0x01 and layer == 0x00:
+                        ok = (s1 == 1 and s2 == 1)
+            return ok
+
+    @classmethod
+    def get_status(cls, previous=None):
+        with cls._lock:
+            resp, pid, st_code = cls._transact_locked(0x07, 0x80, 0x02)
+            if pid == 0:
+                return cls._query_ble_status(previous)
+
+            name, conn_mode, is_wired = SUPPORTED_PIDS[pid]
+            raw = resp[10] if resp else 0
+            pct = int(round(raw / 255.0 * 100.0))
+            awake = (resp is not None and raw > 0) or is_wired
+
+            if not awake:
+                ble = cls._query_ble_status(previous)
+                if ble:
+                    return ble
+                return {
+                    "device_name": name,
+                    "connection_mode": conn_mode,
+                    "product_id": pid,
+                    "battery_percent": previous.get("battery_percent", 0) if previous else 0,
+                    "battery_raw": 0,
+                    "battery_mv": 0,
+                    "is_charging": False,
+                    "polling_rate_hz": previous.get("polling_rate_hz", 250) if previous else 250,
+                    "dpi_x": previous.get("dpi_x", 1600) if previous else 1600,
+                    "active_dpi_stage": 3,
+                    "dpi_stages": [400, 800, 1600, 3200, 6400],
+                    "idle_seconds": 60,
+                    "low_bat_pct": 15,
+                    "firmware": previous.get("firmware", "v1.00") if previous else "v1.00",
+                    "is_awake": False,
+                    "is_bluetooth": False,
+                    "thumb_mode": 3,
+                    "thumb_rev": False,
+                    "tilt_mode": 1,
+                    "tilt_rev": False,
+                }
+
+            chg_r, _, _ = cls._transact_locked(0x07, 0x84, 0x02)
+            mv_r, _, _ = cls._transact_locked(0x07, 0x85, 0x04)
+            poll_r, _, _ = cls._transact_locked(0x00, 0x85, 0x01)
+            dpi_r, _, _ = cls._transact_locked(0x04, 0x85, 0x07, [0x00])
+            stg_r, _, _ = cls._transact_locked(0x04, 0x86, 0x26, [0x01])
+            idle_r, _, _ = cls._transact_locked(0x07, 0x83, 0x02)
+            low_r, _, _ = cls._transact_locked(0x07, 0x81, 0x01)
+            fw_r, _, _ = cls._transact_locked(0x00, 0x81, 0x02)
+
+            stages = [400, 800, 1600, 3200, 6400]
+            act_stage = 3
+            if stg_r:
+                act_stage = stg_r[10]
+                cnt = min(5, stg_r[11])
+                for i in range(cnt):
+                    off = 12 + i * 7
+                    stages[i] = (stg_r[off + 1] << 8) | stg_r[off + 2]
+
+            return {
+                "device_name": name,
+                "connection_mode": conn_mode,
+                "product_id": pid,
+                "battery_percent": pct,
+                "battery_raw": raw,
+                "battery_mv": (((mv_r[10] << 8) | mv_r[11]) * 2) if mv_r else 0,
+                "is_charging": bool(chg_r and chg_r[10] != 0),
+                "polling_rate_hz": cls.decode_rate(poll_r[9]) if poll_r else 250,
+                "dpi_x": ((dpi_r[10] << 8) | dpi_r[11]) if dpi_r else 1600,
+                "active_dpi_stage": act_stage,
+                "dpi_stages": stages,
+                "idle_seconds": ((idle_r[9] << 8) | idle_r[10]) if idle_r else 60,
+                "low_bat_pct": int(round((low_r[9] / 255.0) * 100.0 / 5.0)) * 5 if low_r else 15,
+                "firmware": f"v{fw_r[9]}.{fw_r[10]:02d}" if fw_r else "v1.00",
+                "is_awake": True,
+                "is_bluetooth": False,
+                "thumb_mode": 3,
+                "thumb_rev": False,
+                "tilt_mode": 1,
+                "tilt_rev": False,
+            }
+
+
+def run_gui():
+    import tkinter as tk
+    from tkinter import colorchooser, ttk
+
+    cfg = load_config()
+    root = tk.Tk()
+    root.title("Razer Pro Click V2 — Hardware Control Center (Linux)")
+    root.geometry("736x760")
+    root.configure(bg="#121316")
+    root.resizable(False, False)
+
+    state = {"status": None, "boost_active": False, "color": cfg["chroma_color"], "poll": cfg["desktop_polling_rate"]}
+
+    lbl_title = tk.Label(root, text="Razer Pro Click V2", fg="#44D62C", bg="#1C1E23", font=("Sans", 15, "bold"), anchor="w")
+    lbl_title.place(x=24, y=20, width=450, height=28)
+    lbl_sub = tk.Label(root, text="Reading telemetry...", fg="#9BA0AA", bg="#1C1E23", font=("Sans", 10), anchor="w")
+    lbl_sub.place(x=24, y=50, width=680, height=24)
+
+    # Polling Rate
+    tk.Label(root, text="POLLING RATE & GAME BOOST", fg="#44D62C", bg="#121316", font=("Sans", 10, "bold")).place(x=24, y=92)
+    poll_btns = {}
+
+    def select_poll(r):
+        state["poll"] = r
+        var_sync.set(False)
+        for hz, b in poll_btns.items():
+            b.configure(bg="#44D62C" if hz == r else "#262A31", fg="#000000" if hz == r else "#F0F2F5")
+
+    for i, hz in enumerate((125, 250, 500, 1000)):
+        b = tk.Button(root, text=f"{hz} Hz ({1000 // hz}ms)", command=lambda h=hz: select_poll(h), relief="flat")
+        b.place(x=24 + i * 174, y=118, width=162, height=34)
+        poll_btns[hz] = b
+
+    disp_hz = detect_display_refresh_hz()
+    var_sync = tk.BooleanVar(value=cfg["sync_display"])
+    var_boost = tk.BooleanVar(value=cfg["game_boost"])
+    tk.Checkbutton(root, text=f"Sync Desktop Rate with Display Refresh ({disp_hz} Hz -> {closest_supported_rate(disp_hz)} Hz)", variable=var_sync, fg="#F0F2F5", bg="#121316", selectcolor="#262A31").place(x=24, y=162)
+    tk.Checkbutton(root, text="Auto-Maximize to 1000 Hz When Any Game is Active", variable=var_boost, fg="#F0F2F5", bg="#121316", selectcolor="#262A31").place(x=24, y=188)
+
+    # DPI & 5 Stages
+    tk.Label(root, text="DPI SENSITIVITY & 5 ONBOARD STAGES (100 - 30,000 DPI)", fg="#44D62C", bg="#121316", font=("Sans", 10, "bold")).place(x=24, y=228)
+    var_dpi = tk.IntVar(value=1600)
+    tk.Scale(root, from_=100, to=30000, resolution=50, orient="horizontal", variable=var_dpi, bg="#121316", fg="#F0F2F5", highlightthickness=0).place(x=24, y=252, width=560)
+    tk.Entry(root, textvariable=var_dpi, bg="#262A31", fg="#F0F2F5").place(x=600, y=268, width=108, height=26)
+
+    var_active_stage = tk.IntVar(value=3)
+    stage_vars = [tk.IntVar(value=v) for v in (400, 800, 1600, 3200, 6400)]
+    for i in range(5):
+        tk.Radiobutton(root, text=f"Stage {i + 1}", variable=var_active_stage, value=i + 1, fg="#9BA0AA", bg="#121316", selectcolor="#262A31").place(x=24 + i * 140, y=308)
+        tk.Entry(root, textvariable=stage_vars[i], bg="#262A31", fg="#F0F2F5").place(x=24 + i * 140, y=334, width=120, height=26)
+
+    # Button Remapping
+    tk.Label(root, text="ONBOARD HARDWARE BUTTON REMAPPING", fg="#44D62C", bg="#121316", font=("Sans", 10, "bold")).place(x=24, y=380)
+    tk.Label(root, text="Thumb Side (4 & 5):", fg="#F0F2F5", bg="#121316").place(x=24, y=410)
+    cmb_thumb = ttk.Combobox(root, values=BUTTON_LABELS, state="readonly")
+    cmb_thumb.current(2)
+    cmb_thumb.place(x=200, y=408, width=390, height=26)
+    var_thumb_rev = tk.BooleanVar(value=False)
+    tk.Checkbutton(root, text="Reverse", variable=var_thumb_rev, fg="#9BA0AA", bg="#121316", selectcolor="#262A31").place(x=605, y=408)
+
+    tk.Label(root, text="Wheel Tilt (L & R):", fg="#F0F2F5", bg="#121316").place(x=24, y=446)
+    cmb_tilt = ttk.Combobox(root, values=BUTTON_LABELS, state="readonly")
+    cmb_tilt.current(0)
+    cmb_tilt.place(x=200, y=444, width=390, height=26)
+    var_tilt_rev = tk.BooleanVar(value=False)
+    tk.Checkbutton(root, text="Reverse", variable=var_tilt_rev, fg="#9BA0AA", bg="#121316", selectcolor="#262A31").place(x=605, y=444)
+
+    # Power & Chroma RGB
+    tk.Label(root, text="POWER SAVING, CHROMA RGB & AUTOSTART", fg="#44D62C", bg="#121316", font=("Sans", 10, "bold")).place(x=24, y=492)
+    tk.Label(root, text="Idle Sleep:", fg="#9BA0AA", bg="#121316").place(x=24, y=524)
+    cmb_idle = ttk.Combobox(root, values=["1 min", "2 min", "3 min", "5 min", "10 min", "15 min"], state="readonly")
+    cmb_idle.current(0)
+    cmb_idle.place(x=105, y=522, width=90, height=26)
+
+    tk.Label(root, text="Low Bat:", fg="#9BA0AA", bg="#121316").place(x=215, y=524)
+    cmb_low = ttk.Combobox(root, values=["5%", "10%", "15%", "20%", "25%", "30%"], state="readonly")
+    cmb_low.current(2)
+    cmb_low.place(x=285, y=522, width=75, height=26)
+
+    tk.Label(root, text="Chroma:", fg="#9BA0AA", bg="#121316").place(x=380, y=524)
+    cmb_rgb = ttk.Combobox(root, values=["Off (Battery Saver)", "Spectrum Cycling", "Wave", "Static Color", "Breathing Color"], state="readonly")
+    cmb_rgb.current(cfg["chroma_effect"])
+    cmb_rgb.place(x=448, y=522, width=200, height=26)
+
+    btn_col = tk.Button(root, bg=state["color"], relief="flat")
+
+    def pick_col():
+        c = colorchooser.askcolor(color=state["color"])[1]
+        if c:
+            state["color"] = c
+            btn_col.configure(bg=c)
+
+    btn_col.configure(command=pick_col)
+    btn_col.place(x=660, y=522, width=48, height=26)
+
+    tk.Label(root, text="Brightness:", fg="#9BA0AA", bg="#121316").place(x=24, y=566)
+    var_bright = tk.IntVar(value=cfg["chroma_brightness"])
+    tk.Scale(root, from_=0, to=100, orient="horizontal", variable=var_bright, bg="#121316", fg="#F0F2F5", highlightthickness=0).place(x=105, y=552, width=240)
+
+    var_low_red = tk.BooleanVar(value=cfg["low_bat_red_rgb"])
+    tk.Checkbutton(root, text="Red RGB Alert Below Low Bat", variable=var_low_red, fg="#F0F2F5", bg="#121316", selectcolor="#262A31").place(x=380, y=566)
+
+    var_autostart = tk.BooleanVar(value=os.path.exists(AUTOSTART_DESKTOP))
+    tk.Checkbutton(root, text="Start Automatically on Login (~/.config/autostart)", variable=var_autostart, fg="#F0F2F5", bg="#121316", selectcolor="#262A31").place(x=24, y=612)
+
+    lbl_apply = tk.Label(root, text="Synced with mouse", fg="#9BA0AA", bg="#121316", anchor="w")
+    lbl_apply.place(x=130, y=696, width=360, height=26)
+
+    def refresh_ui():
+        st = RazerLinuxHid.get_status(state["status"])
+        state["status"] = st
+        if not st:
+            lbl_title.configure(text="Razer Pro Click V2 (Disconnected)")
+            lbl_sub.configure(text="Connect via 2.4GHz receiver, USB-C cable, or Bluetooth LE (check udev rules)")
+            return
+        if st["is_charging"]:
+            cfg["last_charged_time"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            save_config(cfg)
+        chg_t = f" • Last Charged: {cfg['last_charged_time']}" if cfg["last_charged_time"] else ""
+        lbl_title.configure(text=f"{st['device_name']} — {st['battery_percent']}%")
+        lbl_sub.configure(
+            text=f"{st['connection_mode']} • FW {st['firmware']} • {'Charging' if st['is_charging'] else 'Discharging'} • {st['polling_rate_hz']} Hz • {st['dpi_x']} DPI{chg_t}"
+        )
+        var_dpi.set(st["dpi_x"])
+        for i, v in enumerate(st["dpi_stages"][:5]):
+            stage_vars[i].set(v)
+        var_active_stage.set(st["active_dpi_stage"])
+        select_poll(st["polling_rate_hz"])
+
+    def apply_all():
+        rate = closest_supported_rate(detect_display_refresh_hz()) if var_sync.get() else state["poll"]
+        cfg["desktop_polling_rate"] = rate
+        cfg["sync_display"] = var_sync.get()
+        cfg["game_boost"] = var_boost.get()
+        cfg["chroma_effect"] = cmb_rgb.current()
+        cfg["chroma_color"] = state["color"]
+        cfg["chroma_brightness"] = var_bright.get()
+        cfg["low_bat_red_rgb"] = var_low_red.get()
+        save_config(cfg)
+
+        if var_autostart.get():
+            os.makedirs(os.path.dirname(AUTOSTART_DESKTOP), exist_ok=True)
+            with open(AUTOSTART_DESKTOP, "w", encoding="utf-8") as f:
+                f.write(f"[Desktop Entry]\nType=Application\nName=OpenProClickV2\nExec={os.path.abspath(__file__)} --gui\n")
+        elif os.path.exists(AUTOSTART_DESKTOP):
+            os.remove(AUTOSTART_DESKTOP)
+
+        RazerLinuxHid.set_polling_rate(rate)
+        RazerLinuxHid.set_dpi_stages(var_active_stage.get(), [v.get() for v in stage_vars])
+        RazerLinuxHid.set_dpi(var_dpi.get())
+        RazerLinuxHid.set_button_pair(True, cmb_thumb.current() + 1, var_thumb_rev.get())
+        RazerLinuxHid.set_button_pair(False, cmb_tilt.current() + 1, var_tilt_rev.get())
+        mins = [1, 2, 3, 5, 10, 15][max(0, cmb_idle.current())]
+        pcts = [5, 10, 15, 20, 25, 30][max(0, cmb_low.current())]
+        RazerLinuxHid.set_idle_time(mins * 60)
+        RazerLinuxHid.set_low_bat_threshold(pcts)
+        RazerLinuxHid.set_chroma(cmb_rgb.current(), state["color"], var_bright.get())
+        refresh_ui()
+        if state["status"] and state["status"]["is_bluetooth"]:
+            lbl_apply.configure(text="Preferences saved (use 2.4GHz or USB-C to write hardware settings)", fg="#FFC332")
+        else:
+            lbl_apply.configure(text="All settings applied and saved", fg="#44D62C")
+
+    def load_defaults():
+        select_poll(250)
+        var_sync.set(False)
+        var_boost.set(True)
+        for i, v in enumerate((400, 800, 1600, 3200, 6400)):
+            stage_vars[i].set(v)
+        var_active_stage.set(3)
+        var_dpi.set(1600)
+        cmb_thumb.current(2)
+        var_thumb_rev.set(False)
+        cmb_tilt.current(0)
+        var_tilt_rev.set(False)
+        cmb_idle.current(0)
+        cmb_low.current(2)
+        cmb_rgb.current(1)
+        state["color"] = "#44D62C"
+        btn_col.configure(bg="#44D62C")
+        var_bright.set(100)
+        var_low_red.set(True)
+        lbl_apply.configure(text="Defaults loaded — click Apply to write to mouse", fg="#FFC332")
+
+    tk.Button(root, text="Refresh", command=refresh_ui, bg="#2E343E", fg="#F0F2F5", relief="flat").place(x=24, y=692, width=96, height=34)
+    tk.Button(root, text="Defaults", command=load_defaults, bg="#2E343E", fg="#F0F2F5", relief="flat").place(x=488, y=692, width=104, height=34)
+    tk.Button(root, text="Apply", command=apply_all, bg="#44D62C", fg="#000000", font=("Sans", 10, "bold"), relief="flat").place(x=600, y=692, width=108, height=34)
+
+    def periodic_tick():
+        if cfg["game_boost"]:
+            g = detect_active_linux_game(cfg["custom_games"])
+            if g and not state["boost_active"]:
+                state["boost_active"] = True
+                RazerLinuxHid.set_polling_rate(1000)
+            elif not g and state["boost_active"]:
+                state["boost_active"] = False
+                RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"])
+        refresh_ui()
+        root.after(max(5, int(cfg["refresh_seconds"])) * 1000, periodic_tick)
+
+    select_poll(cfg["desktop_polling_rate"])
+    periodic_tick()
+    root.mainloop()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="OpenProClickV2 Hardware Controller for Linux")
+    parser.add_argument("--gui", action="store_true", help="Open the Control Center GUI")
+    parser.add_argument("--status", action="store_true", help="Print live JSON telemetry")
+    parser.add_argument("--poll", type=int, choices=[125, 250, 500, 1000], help="Set polling rate (Hz)")
+    parser.add_argument("--dpi", type=int, help="Set active DPI (100-30000)")
+    parser.add_argument("--sleep", type=int, help="Set idle sleep timeout in minutes (1-15)")
+    args = parser.parse_args()
+
+    if args.poll:
+        RazerLinuxHid.set_polling_rate(args.poll)
+    if args.dpi:
+        RazerLinuxHid.set_dpi(args.dpi)
+    if args.sleep:
+        RazerLinuxHid.set_idle_time(args.sleep * 60)
+    if args.status:
+        print(json.dumps(RazerLinuxHid.get_status(), indent=2))
+        return
+    if args.poll or args.dpi or args.sleep:
+        return
+
+    run_gui()
+
+
+if __name__ == "__main__":
+    main()

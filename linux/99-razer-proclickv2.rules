@@ -1,0 +1,6 @@
+# Udev rules for Razer Pro Click V2 & Pro Click V2 Vertical (Wired USB-C & 2.4GHz Wireless)
+# Grants non-root user access to /dev/hidraw* feature reports (no OpenRazer daemon required)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="00d0", MODE="0666", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="00d1", MODE="0666", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="00c7", MODE="0666", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1532", ATTRS{idProduct}=="00c8", MODE="0666", TAG+="uaccess"

@@ -418,6 +418,7 @@ namespace RazerProClickTray
         public int LowBatteryThresholdPercent;
         public string FirmwareVersion;
         public bool IsAwake;
+        public bool IsBluetooth;
         public int ThumbButtonsMode;
         public bool ThumbButtonsReversed;
         public int TiltWheelMode;
@@ -508,8 +509,14 @@ namespace RazerProClickTray
         [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Auto)]
         private static extern IntPtr SetupDiGetClassDevs(ref Guid ClassGuid, IntPtr Enumerator, IntPtr hwndParent, int Flags);
 
+        [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        private static extern IntPtr SetupDiGetClassDevs(IntPtr ClassGuid, IntPtr Enumerator, IntPtr hwndParent, int Flags);
+
         [DllImport("setupapi.dll", SetLastError = true)]
         private static extern bool SetupDiEnumDeviceInterfaces(IntPtr DeviceInfoSet, IntPtr DeviceInfoData, ref Guid InterfaceClassGuid, int MemberIndex, ref SP_DEVICE_INTERFACE_DATA DeviceInterfaceData);
+
+        [DllImport("setupapi.dll", SetLastError = true)]
+        private static extern bool SetupDiEnumDeviceInfo(IntPtr DeviceInfoSet, uint MemberIndex, ref SP_DEVINFO_DATA DeviceInfoData);
 
         [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Auto)]
         private static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr DeviceInfoSet, ref SP_DEVICE_INTERFACE_DATA DeviceInterfaceData, IntPtr DeviceInterfaceDetailData, int DeviceInterfaceDetailDataSize, out int RequiredSize, IntPtr DeviceInfoData);
@@ -517,11 +524,225 @@ namespace RazerProClickTray
         [DllImport("setupapi.dll", SetLastError = true)]
         private static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
 
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+        private static extern int CM_Get_Device_IDW(uint dnDevInst, StringBuilder Buffer, int BufferLen, uint ulFlags);
+
+        [DllImport("cfgmgr32.dll")]
+        private static extern int CM_Get_Parent(out uint pdnDevInstParent, uint dnDevInst, uint ulFlags);
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+        private static extern int CM_Get_DevNode_PropertyW(uint dnDevInst, ref DEVPROPKEY PropertyKey, out uint PropertyType, byte[] PropertyBuffer, ref uint PropertyBufferSize, uint ulFlags);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SP_DEVINFO_DATA
+        {
+            public uint cbSize;
+            public Guid ClassGuid;
+            public uint DevInst;
+            public IntPtr Reserved;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DEVPROPKEY
+        {
+            public Guid fmtid;
+            public uint pid;
+
+            public DEVPROPKEY(Guid guid, uint propId)
+            {
+                this.fmtid = guid;
+                this.pid = propId;
+            }
+        }
+
+        private static DEVPROPKEY PKEY_Device_DeviceDesc = new DEVPROPKEY(new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 2);
+        private static DEVPROPKEY PKEY_Device_FriendlyName = new DEVPROPKEY(new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14);
+        private static DEVPROPKEY PKEY_Device_BusReportedDesc = new DEVPROPKEY(new Guid("540B947E-8B40-45BC-A8A2-6A0B894CBDA2"), 4);
+        private static DEVPROPKEY PKEY_Device_IsConnected = new DEVPROPKEY(new Guid("83DA6326-97A6-4088-9453-A1923F573B29"), 15);
+        private static DEVPROPKEY PKEY_Bluetooth_Battery = new DEVPROPKEY(new Guid("104EA319-6EE2-4701-BD47-8DDBF425BBE5"), 2);
+
+        private static string GetDevNodeStringProp(uint devInst, ref DEVPROPKEY key)
+        {
+            uint propType;
+            uint size = 512;
+            byte[] buf = new byte[512];
+            if (CM_Get_DevNode_PropertyW(devInst, ref key, out propType, buf, ref size, 0) == 0 && propType == 18 && size >= 2)
+            {
+                string s = Encoding.Unicode.GetString(buf, 0, (int)size);
+                int nul = s.IndexOf('\0');
+                return nul >= 0 ? s.Substring(0, nul) : s;
+            }
+            return null;
+        }
+
+        private static bool? GetDevNodeConnectedProp(uint devInst)
+        {
+            uint propType;
+            uint size = 8;
+            byte[] buf = new byte[8];
+            if (CM_Get_DevNode_PropertyW(devInst, ref PKEY_Device_IsConnected, out propType, buf, ref size, 0) == 0 && propType == 17 && size >= 1)
+            {
+                return buf[0] != 0;
+            }
+            return null;
+        }
+
+        private static int GetDevNodeBleBatteryProp(uint devInst)
+        {
+            uint propType;
+            uint size = 8;
+            byte[] buf = new byte[8];
+            if (CM_Get_DevNode_PropertyW(devInst, ref PKEY_Bluetooth_Battery, out propType, buf, ref size, 0) == 0 && size >= 1)
+            {
+                if (propType == 3 && buf[0] <= 100)
+                    return (int)buf[0];
+                if (propType == 7 && size >= 4)
+                {
+                    int val = BitConverter.ToInt32(buf, 0);
+                    if (val >= 0 && val <= 100) return val;
+                }
+            }
+            return -1;
+        }
+
+        public static RazerDeviceStatus TryGetBluetoothStatus(RazerDeviceStatus previous)
+        {
+            // DIGCF_PRESENT (0x02) | DIGCF_ALLCLASSES (0x04)
+            IntPtr devInfo = SetupDiGetClassDevs(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0x06);
+            if (devInfo == IntPtr.Zero || devInfo == new IntPtr(-1))
+                return null;
+
+            try
+            {
+                SP_DEVINFO_DATA devData = new SP_DEVINFO_DATA();
+                devData.cbSize = (uint)Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
+                StringBuilder idSb = new StringBuilder(512);
+                uint idx = 0;
+
+                int bestBattery = -1;
+                string matchedName = null;
+                bool foundConnectedBle = false;
+
+                while (SetupDiEnumDeviceInfo(devInfo, idx++, ref devData))
+                {
+                    idSb.Length = 0;
+                    if (CM_Get_Device_IDW(devData.DevInst, idSb, idSb.Capacity, 0) != 0)
+                        continue;
+
+                    string instId = idSb.ToString();
+                    bool isBleNode = instId.IndexOf("BTHLE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     instId.IndexOf("BTHENUM", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     instId.IndexOf("00001812-", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!isBleNode)
+                        continue;
+
+                    // Walk this node + up to 3 parent devnodes to gather friendly name, connection state, and BLE battery
+                    uint cur = devData.DevInst;
+                    string foundName = null;
+                    bool? isConnected = null;
+                    int bat = -1;
+                    bool hasRazerVid = instId.IndexOf("1532", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                    for (int depth = 0; depth < 4 && cur != 0; depth++)
+                    {
+                        if (foundName == null)
+                        {
+                            string fn = GetDevNodeStringProp(cur, ref PKEY_Device_FriendlyName) ??
+                                        GetDevNodeStringProp(cur, ref PKEY_Device_BusReportedDesc) ??
+                                        GetDevNodeStringProp(cur, ref PKEY_Device_DeviceDesc);
+                            if (!string.IsNullOrEmpty(fn) && fn.IndexOf("Pro Click", StringComparison.OrdinalIgnoreCase) >= 0)
+                                foundName = fn;
+                        }
+                        if (!isConnected.HasValue)
+                            isConnected = GetDevNodeConnectedProp(cur);
+                        if (bat < 0)
+                            bat = GetDevNodeBleBatteryProp(cur);
+
+                        if (!hasRazerVid)
+                        {
+                            idSb.Length = 0;
+                            if (CM_Get_Device_IDW(cur, idSb, idSb.Capacity, 0) == 0 &&
+                                idSb.ToString().IndexOf("1532", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                hasRazerVid = true;
+                            }
+                        }
+
+                        uint parent;
+                        if (CM_Get_Parent(out parent, cur, 0) != 0)
+                            break;
+                        cur = parent;
+                    }
+
+                    if (foundName == null)
+                        continue;
+
+                    // Ignore paired Bluetooth entries that Windows reports as currently disconnected
+                    if (isConnected.HasValue && !isConnected.Value)
+                        continue;
+
+                    foundConnectedBle = true;
+                    if (matchedName == null)
+                        matchedName = foundName;
+                    if (bat >= 0 && bat > bestBattery)
+                        bestBattery = bat;
+                }
+
+                if (!foundConnectedBle)
+                    return null;
+
+                int pct = bestBattery >= 0 ? bestBattery : (previous != null ? previous.BatteryPercent : 0);
+                bool isVert = matchedName != null && matchedName.IndexOf("Vertical", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                RazerDeviceStatus st = new RazerDeviceStatus
+                {
+                    DeviceName = isVert ? "Razer Pro Click V2 Vertical" : "Razer Pro Click V2",
+                    ConnectionMode = "Bluetooth LE",
+                    ProductId = 0xB71E,
+                    DevicePath = "BTHLE",
+                    BatteryPercent = pct,
+                    BatteryRaw = (int)Math.Round((pct / 100.0) * 255.0),
+                    IsCharging = false,
+                    PollingRateHz = 125,
+                    PollingRateCode = 0x08,
+                    DpiX = previous != null && previous.DpiX > 0 ? previous.DpiX : 1600,
+                    DpiY = previous != null && previous.DpiY > 0 ? previous.DpiY : 1600,
+                    ActiveDpiStage = previous != null && previous.ActiveDpiStage > 0 ? previous.ActiveDpiStage : 3,
+                    DpiStageCount = previous != null && previous.DpiStageCount > 0 ? previous.DpiStageCount : 5,
+                    IdleTimeSeconds = previous != null && previous.IdleTimeSeconds > 0 ? previous.IdleTimeSeconds : 60,
+                    LowBatteryThresholdPercent = previous != null && previous.LowBatteryThresholdPercent > 0 ? previous.LowBatteryThresholdPercent : 15,
+                    FirmwareVersion = previous != null && !string.IsNullOrEmpty(previous.FirmwareVersion) ? previous.FirmwareVersion : "BLE",
+                    IsAwake = true,
+                    IsBluetooth = true,
+                    ThumbButtonsMode = previous != null ? previous.ThumbButtonsMode : 3,
+                    ThumbButtonsReversed = previous != null && previous.ThumbButtonsReversed,
+                    TiltWheelMode = previous != null ? previous.TiltWheelMode : 1,
+                    TiltWheelReversed = previous != null && previous.TiltWheelReversed
+                };
+                if (previous != null && previous.DpiStageCount > 0)
+                    Array.Copy(previous.DpiStages, st.DpiStages, 5);
+                else
+                    st.DpiStages = new int[] { 400, 800, 1600, 3200, 6400 };
+                return st;
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(devInfo);
+            }
+        }
+
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
         private static extern SafeFileHandle CreateFile(string lpFileName, uint dwDesiredAccess, uint dwShareMode, IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
 
-        private static SafeFileHandle OpenControlHandleLocked(out ushort pid, out string resolvedPath)
+        private static SafeFileHandle OpenControlHandleLocked(out ushort pid, out string resolvedPath, bool rescanIfWireless = false)
         {
+            // If currently on Wireless dongle and caller requested rescan, check if Wired USB-C was plugged in
+            if (rescanIfWireless && (cachedPid == 0x00D1 || cachedPid == 0x00C8))
+            {
+                cachedDevicePath = null;
+                cachedPid = 0;
+            }
+
             // Fast path: reuse cached device path without SetupDi enumeration
             if (cachedDevicePath != null && cachedPid != 0)
             {
@@ -1088,10 +1309,14 @@ namespace RazerProClickTray
             {
                 ushort pid;
                 string path;
-                using (SafeFileHandle h = OpenControlHandleLocked(out pid, out path))
+                SafeFileHandle h = OpenControlHandleLocked(out pid, out path, fullTelemetry);
+                if (h == null)
                 {
-                    if (h == null) return null;
+                    return TryGetBluetoothStatus(previous);
+                }
 
+                using (h)
+                {
                     string[] info = SupportedPids[pid];
                     RazerDeviceStatus status = new RazerDeviceStatus
                     {
@@ -1115,7 +1340,9 @@ namespace RazerProClickTray
                         status.LowBatteryThresholdPercent = previous.LowBatteryThresholdPercent;
                         status.FirmwareVersion = previous.FirmwareVersion;
                         status.ThumbButtonsMode = previous.ThumbButtonsMode;
+                        status.ThumbButtonsReversed = previous.ThumbButtonsReversed;
                         status.TiltWheelMode = previous.TiltWheelMode;
+                        status.TiltWheelReversed = previous.TiltWheelReversed;
                         status.BatteryMillivolts = previous.BatteryMillivolts;
                     }
 
@@ -1125,9 +1352,27 @@ namespace RazerProClickTray
                     status.BatteryPercent = (int)Math.Round((status.BatteryRaw / 255.0) * 100.0);
                     status.IsAwake = (batOk && status.BatteryRaw > 0) || pid == 0x00D0 || pid == 0x00C7;
 
-                    // If mouse wireless link is asleep, skip remaining commands immediately so we don't wake/spam the dongle
+                    // If mouse wireless link is asleep, check if user switched to Wired USB-C or Bluetooth LE!
                     if (!status.IsAwake)
                     {
+                        if (!fullTelemetry && (pid == 0x00D1 || pid == 0x00C8))
+                        {
+                            ushort rescanPid;
+                            string rescanPath = FindControlInterface(out rescanPid);
+                            if (rescanPath != null && (rescanPid == 0x00D0 || rescanPid == 0x00C7))
+                            {
+                                cachedDevicePath = null;
+                                cachedPid = 0;
+                                return GetStatus(true, previous);
+                            }
+                        }
+
+                        RazerDeviceStatus bleFallback = TryGetBluetoothStatus(previous);
+                        if (bleFallback != null)
+                        {
+                            return bleFallback;
+                        }
+
                         return status;
                     }
 
@@ -2148,7 +2393,10 @@ namespace RazerProClickTray
                 hasPendingChanges = false;
                 app.ForceRefreshStatusSync(true);
                 RefreshFromContext(true);
-                SetStatusLabel("All settings applied and saved", RazerGreen);
+                if (app.CurrentStatus != null && app.CurrentStatus.IsBluetooth)
+                    SetStatusLabel("App preferences saved (use 2.4GHz or USB-C to write hardware settings)", AccentAmber);
+                else
+                    SetStatusLabel("All settings applied and saved", RazerGreen);
             }
             catch (Exception ex)
             {
@@ -2239,7 +2487,7 @@ namespace RazerProClickTray
                 if (st == null)
                 {
                     lblDeviceTitle.Text = "Razer Pro Click V2 (Disconnected)";
-                    lblConnectionBadge.Text = "Plug in 2.4GHz USB receiver or USB-C cable";
+                    lblConnectionBadge.Text = "Connect via 2.4GHz USB receiver, USB-C cable, or Bluetooth LE";
                     lblBatteryBig.Text = "--%";
                     lblBatterySub.Text = "Device not found";
                     currentBarPct = 0;
@@ -2248,7 +2496,9 @@ namespace RazerProClickTray
                 else
                 {
                     lblDeviceTitle.Text = st.DeviceName;
-                    lblConnectionBadge.Text = string.Format("{0} \u2022 PID_{1:X4} \u2022 FW {2}", st.ConnectionMode, st.ProductId, st.FirmwareVersion);
+                    lblConnectionBadge.Text = st.IsBluetooth
+                        ? "Bluetooth LE (HOGP) \u2022 Onboard Profile Active"
+                        : string.Format("{0} \u2022 PID_{1:X4} \u2022 FW {2}", st.ConnectionMode, st.ProductId, st.FirmwareVersion);
 
                     int shownPct = app.DisplayedBatteryPercent;
                     currentBarPct = shownPct;
@@ -2258,10 +2508,17 @@ namespace RazerProClickTray
                     lblBatteryBig.Text = shownPct + "%";
                     lblBatteryBig.ForeColor = st.IsCharging ? AccentCyan : (shownPct <= 15 ? Color.FromArgb(255, 80, 80) : RazerGreen);
 
-                    string stateStr = (!st.IsAwake && st.BatteryRaw == 0) ? "Sleeping (Idle)" : (st.IsCharging ? "Charging" : "Discharging");
-                    string mvStr = st.BatteryMillivolts > 0 ? string.Format(" \u2022 {0} mV ({1:F2} V)", st.BatteryMillivolts, st.BatteryMillivolts / 1000.0) : "";
                     string chgTimeStr = !string.IsNullOrEmpty(app.LastChargedTime) ? (" \u2022 Last Charged: " + app.LastChargedTime) : "";
-                    lblBatterySub.Text = string.Format("{0} \u2022 Raw {1}/255{2}{3}", stateStr, st.BatteryRaw, mvStr, chgTimeStr);
+                    if (st.IsBluetooth)
+                    {
+                        lblBatterySub.Text = "Bluetooth Battery Service \u2022 ~125 Hz BLE" + chgTimeStr;
+                    }
+                    else
+                    {
+                        string stateStr = (!st.IsAwake && st.BatteryRaw == 0) ? "Sleeping (Idle)" : (st.IsCharging ? "Charging" : "Discharging");
+                        string mvStr = st.BatteryMillivolts > 0 ? string.Format(" \u2022 {0} mV ({1:F2} V)", st.BatteryMillivolts, st.BatteryMillivolts / 1000.0) : "";
+                        lblBatterySub.Text = string.Format("{0} \u2022 Raw {1}/255{2}{3}", stateStr, st.BatteryRaw, mvStr, chgTimeStr);
+                    }
                 }
 
                 if (!forceReloadSettings && hasPendingChanges)
@@ -3246,8 +3503,8 @@ namespace RazerProClickTray
                 ushort prevPid = lastStatus != null ? lastStatus.ProductId : (ushort)0;
                 lastStatus = st;
 
-                // If connection type changed (e.g. 2.4GHz Wireless <-> Wired USB-C), re-apply active polling rate
-                if (st != null && prevPid != 0 && st.ProductId != prevPid)
+                // If connection type changed (e.g. Bluetooth LE / 2.4GHz Wireless <-> Wired USB-C), re-apply active polling rate
+                if (st != null && !st.IsBluetooth && prevPid != 0 && st.ProductId != prevPid)
                 {
                     int targetRate = isGameBoostActive ? 1000 : desktopPollingRate;
                     ApplyPollingRateAsync(targetRate);
@@ -3309,7 +3566,7 @@ namespace RazerProClickTray
                 }
 
                 // Automatic Red RGB when battery is at or below the set Low Battery Threshold
-                if (lowBatRedRgbEnabled && st.IsAwake && st.BatteryRaw > 0 && st.LowBatteryThresholdPercent > 0)
+                if (lowBatRedRgbEnabled && !st.IsBluetooth && st.IsAwake && st.BatteryRaw > 0 && st.LowBatteryThresholdPercent > 0)
                 {
                     if (!st.IsCharging && shownPct <= st.LowBatteryThresholdPercent)
                     {

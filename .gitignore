@@ -1,3 +1,6 @@
 *.log
 *.tmp
+*.zip
+*.o
+macos/OpenProClickV2.app/
 scratch/

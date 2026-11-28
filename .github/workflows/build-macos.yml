@@ -1,28 +1,42 @@
-name: Build macOS Apple Silicon (ARM64)
+name: Build macOS (Apple Silicon & Universal) & Verify Cross-Platform
 
 on:
   push:
     branches: [ main ]
     paths:
       - 'macos/**'
+      - 'linux/**'
       - '.github/workflows/build-macos.yml'
   workflow_dispatch:
 
 jobs:
-  build-macos-arm64:
-    runs-on: macos-14
+  build-macos:
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Apple Silicon .app bundle
+      - name: Build Apple Silicon (arm64) & Universal (arm64 + x86_64) .app bundles
         working-directory: macos
         run: |
           chmod +x build_macos_arm64.sh
-          ./build_macos_arm64.sh
-          zip -r ../OpenProClickV2-macos-arm64.zip OpenProClickV2.app
+          ./build_macos_arm64.sh arm64
+          ditto -c -k --sequesterRsrc --keepParent OpenProClickV2.app ../OpenProClickV2-macos-arm64.zip
+          ./build_macos_arm64.sh universal
+          file OpenProClickV2.app/Contents/MacOS/OpenProClickV2
+          ditto -c -k --sequesterRsrc --keepParent OpenProClickV2.app ../OpenProClickV2-macos-universal.zip
 
-      - name: Upload macOS ARM64 Artifact
+      - name: Verify Linux Python Controller Syntax
+        run: |
+          python3 -m py_compile linux/openproclickv2.py
+
+      - name: Upload macOS Apple Silicon (ARM64) Artifact
         uses: actions/upload-artifact@v4
         with:
           name: OpenProClickV2-macos-arm64
           path: OpenProClickV2-macos-arm64.zip
+
+      - name: Upload macOS Universal (ARM64 + Intel) Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenProClickV2-macos-universal
+          path: OpenProClickV2-macos-universal.zip
