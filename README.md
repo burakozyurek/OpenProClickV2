@@ -12,6 +12,19 @@ Standalone, zero-bloatware Windows System Tray & Hardware Control Center for the
 - **Ultra-Lightweight**: ~`4.5 MB` RAM working set, `0%` idle CPU, `0 MB` dedicated VRAM when minimized to the system tray.
 
 ## Build from Source
+
+### Windows
 ```powershell
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /out:RazerProClickV2Tray.exe /r:System.dll,System.Drawing.dll,System.Windows.Forms.dll RazerProClickV2Tray.cs
 ```
+
+### macOS (Apple Silicon / ARM64)
+Requires Xcode Command Line Tools (`xcode-select --install`) on macOS 13+:
+```bash
+cd macos
+chmod +x build_macos_arm64.sh
+./build_macos_arm64.sh
+open OpenProClickV2.app
+```
+> **Note:** On first launch, if macOS blocks HID access, grant permission under **System Settings → Privacy & Security → Input Monitoring** for `OpenProClickV2.app`. You can also download the prebuilt `OpenProClickV2-macos-arm64.zip` artifact from the **Actions** tab on GitHub.
+
