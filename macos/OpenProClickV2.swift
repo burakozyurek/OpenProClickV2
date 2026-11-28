@@ -1477,6 +1477,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let appIcon = NSImage(named: "AppIcon") {
+            NSApp.applicationIconImage = appIcon
+        }
         loadPreferences()
 
         if syncWithDisplay {
@@ -1575,7 +1578,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.title = "🖱 --%"
+        if let baseIcon = NSImage(named: "AppIcon"), let menuIcon = baseIcon.copy() as? NSImage {
+            menuIcon.size = NSSize(width: 18, height: 18)
+            statusItem.button?.image = menuIcon
+            statusItem.button?.imagePosition = .imageLeading
+            statusItem.button?.title = " --%"
+        } else {
+            statusItem.button?.title = "🖱 --%"
+        }
 
         let menu = NSMenu()
         let openItem = NSMenuItem(title: "Open Control Center...", action: #selector(openDashboard), keyEquivalent: "o")
@@ -1986,7 +1996,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         guard let st = st else {
-            statusItem.button?.title = "🖱 --"
+            statusItem.button?.title = statusItem.button?.image != nil ? " --" : "🖱 --"
             headerItem.title = "Razer Pro Click V2 (Disconnected)"
             batteryItem.title = "Battery: --"
             detailsItem.title = "Connect receiver, USB-C, or Bluetooth"
@@ -2055,10 +2065,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let bolt = st.isCharging ? "⚡" : ""
         let boostBadge = isGameBoostActive ? "🔥" : ""
+        let prefix = statusItem.button?.image != nil ? " " : "🖱 "
         if !st.isAwake && lastValidBattery < 0 {
-            statusItem.button?.title = "🖱 Zz"
+            statusItem.button?.title = "\(prefix)Zz"
         } else {
-            statusItem.button?.title = "🖱 \(shownPct)%\(bolt)\(boostBadge)"
+            statusItem.button?.title = "\(prefix)\(shownPct)%\(bolt)\(boostBadge)"
         }
 
         for (k, it) in rateMenuItems { it.state = (k == st.pollingRateHz) ? .on : .off }

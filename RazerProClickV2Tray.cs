@@ -1499,6 +1499,7 @@ namespace RazerProClickTray
         private readonly Font fontSmall = new Font("Segoe UI", 8.5f, FontStyle.Regular);
         private readonly Font fontStage = new Font("Segoe UI", 8f, FontStyle.Bold);
         private readonly Pen penCardBorder = new Pen(Color.FromArgb(48, 52, 60), 1);
+        private Icon formAppIcon = null;
 
         private Label lblDeviceTitle;
         private Label lblConnectionBadge;
@@ -1566,6 +1567,11 @@ namespace RazerProClickTray
                 fontSmall.Dispose();
                 fontStage.Dispose();
                 penCardBorder.Dispose();
+                if (formAppIcon != null)
+                {
+                    formAppIcon.Dispose();
+                    formAppIcon = null;
+                }
             }
             base.Dispose(disposing);
         }
@@ -1580,6 +1586,12 @@ namespace RazerProClickTray
             this.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
+            try
+            {
+                formAppIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (formAppIcon != null) this.Icon = formAppIcon;
+            }
+            catch { }
 
             int cardX = 16;
             int cardWidth = 704;

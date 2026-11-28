@@ -4,6 +4,7 @@ on:
   push:
     branches: [ main ]
     paths:
+      - 'assets/**'
       - 'macos/**'
       - 'linux/**'
       - '.github/workflows/build-macos.yml'

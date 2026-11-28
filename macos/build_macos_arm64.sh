@@ -5,10 +5,30 @@ APP_NAME="OpenProClickV2"
 APP_BUNDLE="${APP_NAME}.app"
 MACOS_DIR="${APP_BUNDLE}/Contents/MacOS"
 RES_DIR="${APP_BUNDLE}/Contents/Resources"
+ICON_SRC_DIR="../assets/icons"
 MODE="${1:-universal}" # "arm64", "x86_64", or "universal" (default)
 
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${MACOS_DIR}" "${RES_DIR}"
+
+# Build native Apple AppIcon.icns from multi-size icon assets (16, 32, 64, 128, 256, 512, 1024)
+if [[ -d "${ICON_SRC_DIR}" ]] && command -v iconutil >/dev/null 2>&1; then
+  ICONSET_DIR="AppIcon.iconset"
+  rm -rf "${ICONSET_DIR}"
+  mkdir -p "${ICONSET_DIR}"
+  cp "${ICON_SRC_DIR}/icon-16.png"   "${ICONSET_DIR}/icon_16x16.png"
+  cp "${ICON_SRC_DIR}/icon-32.png"   "${ICONSET_DIR}/icon_16x16@2x.png"
+  cp "${ICON_SRC_DIR}/icon-32.png"   "${ICONSET_DIR}/icon_32x32.png"
+  cp "${ICON_SRC_DIR}/icon-64.png"   "${ICONSET_DIR}/icon_32x32@2x.png"
+  cp "${ICON_SRC_DIR}/icon-128.png"  "${ICONSET_DIR}/icon_128x128.png"
+  cp "${ICON_SRC_DIR}/icon-256.png"  "${ICONSET_DIR}/icon_128x128@2x.png"
+  cp "${ICON_SRC_DIR}/icon-256.png"  "${ICONSET_DIR}/icon_256x256.png"
+  cp "${ICON_SRC_DIR}/icon-512.png"  "${ICONSET_DIR}/icon_256x256@2x.png"
+  cp "${ICON_SRC_DIR}/icon-512.png"  "${ICONSET_DIR}/icon_512x512.png"
+  cp "${ICON_SRC_DIR}/icon-1024.png" "${ICONSET_DIR}/icon_512x512@2x.png"
+  iconutil -c icns "${ICONSET_DIR}" -o "${RES_DIR}/AppIcon.icns"
+  rm -rf "${ICONSET_DIR}"
+fi
 
 if [[ "${MODE}" == "arm64" ]]; then
   clang -O2 -target arm64-apple-macosx13.0 -c razer_usb.c -o razer_usb_arm64.o
@@ -58,6 +78,8 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << 'EOF'
     <string>com.burakozyurek.openproclickv2</string>
     <key>CFBundleName</key>
     <string>OpenProClickV2</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleVersion</key>
     <string>1.1.0</string>
     <key>CFBundleShortVersionString</key>

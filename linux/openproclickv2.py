@@ -469,6 +469,25 @@ def run_gui():
     root.configure(bg="#121316")
     root.resizable(False, False)
 
+    # Load multi-size window / taskbar icons (64, 32, 16)
+    icon_refs = []
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    for icon_dir in (
+        os.path.join(script_dir, "..", "assets", "icons"),
+        os.path.join(script_dir, "icons"),
+        os.path.expanduser("~/.local/share/openproclickv2/icons"),
+    ):
+        for sz in (64, 32, 16):
+            p = os.path.join(icon_dir, f"icon-{sz}.png")
+            if os.path.exists(p):
+                try:
+                    icon_refs.append(tk.PhotoImage(file=p))
+                except Exception:
+                    pass
+        if icon_refs:
+            root.iconphoto(True, *icon_refs)
+            break
+
     state = {"status": None, "boost_active": False, "color": cfg["chroma_color"], "poll": cfg["desktop_polling_rate"]}
 
     lbl_title = tk.Label(root, text="Razer Pro Click V2", fg="#44D62C", bg="#1C1E23", font=("Sans", 15, "bold"), anchor="w")
