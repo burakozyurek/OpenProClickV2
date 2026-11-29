@@ -161,14 +161,9 @@ enum MacGameDetector {
             }
         }
 
-        // 2. Exclusive display capture (fullscreen 3D games)
-        if CGDisplayIsCaptured(CGMainDisplayID()) != 0 {
-            return name.isEmpty ? exeName : name
-        }
-
-        // 3. Fullscreen window + game signal (hidden cursor or game path/engine)
+        // 2. Fullscreen window + game signal (hidden cursor or game path/engine)
         if isWindowFullscreen(pid: app.processIdentifier) {
-            if !CGCursorIsVisible() {
+            if CGCursorIsVisible() == 0 {
                 return name.isEmpty ? exeName : name
             }
 
