@@ -112,15 +112,6 @@ def closest_supported_rate(display_hz):
     return 1000
 
 
-LINUX_EXCLUDED_PROCS = {
-    "eog", "loupe", "gwenview", "feh", "sxiv", "ristretto", "shotwell", "nomacs",
-    "gimp", "krita", "inkscape", "blender", "aseprite", "vlc", "mpv", "celluloid",
-    "totem", "jellyfinmediaplayer", "plex", "obs", "kdenlive", "linux-wallpaperengine",
-    "wallpaper32.exe", "wallpaper64.exe", "ui32.exe", "webwallpaper32.exe", "webwallpaper64.exe",
-    "steam", "steamwebhelper", "lutris", "heroic",
-}
-
-
 def detect_active_linux_game(custom_games, excluded_apps=()):
     try:
         win_id = subprocess.check_output(["xdotool", "getactivewindow"], stderr=subprocess.DEVNULL, text=True, timeout=0.6).strip()
@@ -135,11 +126,11 @@ def detect_active_linux_game(custom_games, excluded_apps=()):
         for cg in custom_games:
             if cg.lower() == lower_name:
                 return name
-        if lower_name in LINUX_EXCLUDED_PROCS or "/wallpaper_engine/" in lower_exe or "/lossless scaling/" in lower_exe:
-            return None
-        for marker in ("/steamapps/common/", "/heroic/", "/lutris/", "/games/", "wine-preloader", "wine64-preloader"):
-            if marker in lower_exe:
-                return name
+        wm_state = subprocess.check_output(["xprop", "-id", win_id, "_NET_WM_STATE"], stderr=subprocess.DEVNULL, text=True, timeout=0.6)
+        if "_NET_WM_STATE_FULLSCREEN" in wm_state:
+            for marker in ("/steamapps/common/", "/heroic/", "/lutris/", "/games/", "wine-preloader", "wine64-preloader"):
+                if marker in lower_exe:
+                    return name
     except Exception:
         pass
     return None

@@ -89,44 +89,6 @@ enum MacSystemHelper {
 }
 
 enum MacGameDetector {
-    private static let excludedBundleIds: Set<String> = [
-        "com.apple.finder", "com.apple.Safari", "com.apple.Terminal", "com.apple.dt.Xcode",
-        "com.apple.systempreferences", "com.apple.ActivityMonitor", "com.apple.Music",
-        "com.apple.TV", "com.apple.mail", "com.apple.iCal", "com.apple.Notes",
-        "com.apple.Photos", "com.apple.Preview", "com.apple.QuickTimePlayerX", "com.apple.ScreenSharing",
-        "com.google.Chrome", "org.mozilla.firefox", "company.thebrowser.Browser",
-        "com.brave.Browser", "com.microsoft.edgemac", "com.operasoftware.Opera",
-        "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "com.hnc.Discord",
-        "com.tinyspeck.slackmacgap", "com.spotify.client", "org.videolan.vlc",
-        "com.colliderli.iina", "io.mpv", "tv.plex.player.macos", "org.jellyfin.player",
-        "com.adobe.Photoshop", "com.adobe.LightroomClassicCC7", "com.adobe.illustrator",
-        "com.figma.Desktop", "com.canva.CanvaDesktop", "pl.maketheweb.cleanshotx",
-        "com.sindresorhus.Plash", "com.aerialscreensaver.app",
-        "com.valvesoftware.steam", "com.valvesoftware.steam.helper",
-        "com.epicgames.EpicGamesLauncher", "com.gog.galaxy",
-        "com.burakozyurek.openproclickv2"
-    ]
-
-    private static let excludedNames: Set<String> = [
-        "finder", "safari", "chrome", "google chrome", "firefox", "arc", "brave browser",
-        "microsoft edge", "code", "cursor", "xcode", "terminal", "iterm2", "warp",
-        "photos", "preview", "quicktime player", "iina", "mpv", "vlc", "plex", "jellyfin media player",
-        "wallpaper engine", "plash", "aerial", "iwallpaper", "dynamic wallpaper", "backdrop",
-        "photoshop", "adobe photoshop", "lightroom", "illustrator", "blender", "aseprite", "krita", "gimp",
-        "figma", "canva", "cleanshot x", "discord", "slack", "spotify",
-        "steam", "epic games launcher", "gog galaxy", "battle.net", "openproclickv2", "obs"
-    ]
-
-    private static let excludedPathMarkers: [String] = [
-        "/wallpaper_engine/",
-        "/lossless scaling/",
-        "/sharex/",
-        "/aseprite/",
-        "/blender",
-        "/obs.app",
-        "/adobe "
-    ]
-
     private static let gamePathIndicators: [String] = [
         "/steamapps/common/",
         "/epic games/",
@@ -139,12 +101,35 @@ enum MacGameDetector {
         "/games/"
     ]
 
+    private static func isWindowFullscreen(pid: pid_t) -> Bool {
+        guard let screen = NSScreen.main else { return false }
+        let sw = screen.frame.width
+        let sh = screen.frame.height
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+            return false
+        }
+        for w in list {
+            guard let ownerPid = w[kCGWindowOwnerPID as String] as? pid_t, ownerPid == pid,
+                  let layer = w[kCGWindowLayer as String] as? Int, layer == 0,
+                  let boundsDict = w[kCGWindowBounds as String] as? [String: Any],
+                  let rect = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else {
+                continue
+            }
+            if rect.width >= sw - 2 && rect.height >= sh - 2 {
+                return true
+            }
+        }
+        return false
+    }
+
     static func detectActiveGame(app: NSRunningApplication?, customGames: Set<String>, excludedApps: Set<String>) -> String? {
         guard let app = app, !app.isTerminated else { return nil }
+        if app.activationPolicy != .regular { return nil }
 
         let name = app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? ""
         let exeName = app.executableURL?.lastPathComponent ?? ""
         let bundleId = app.bundleIdentifier ?? ""
+        if bundleId == "com.burakozyurek.openproclickv2" { return nil }
 
         for ex in excludedApps {
             if ex.caseInsensitiveCompare(name) == .orderedSame ||
@@ -162,59 +147,51 @@ enum MacGameDetector {
             }
         }
 
-        if !bundleId.isEmpty && excludedBundleIds.contains(bundleId) {
-            return nil
-        }
-        if excludedNames.contains(name.lowercased()) || excludedNames.contains(exeName.lowercased()) {
-            return nil
-        }
-
         if let bundleUrl = app.bundleURL {
             let lowerPath = bundleUrl.path.lowercased()
             if lowerPath.hasPrefix("/system/") || lowerPath.hasPrefix("/library/core") {
                 return nil
             }
-            for exPath in excludedPathMarkers where lowerPath.contains(exPath) {
-                return nil
-            }
 
-            // 1. Native macOS / App Store / Steam / Epic games declare public.app-category.games
+            // 1. Native macOS / App Store games declare public.app-category.games
             if let bundle = Bundle(url: bundleUrl),
                let category = bundle.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String,
                category.lowercased().contains("public.app-category.games") {
                 return name.isEmpty ? bundleUrl.deletingPathExtension().lastPathComponent : name
             }
-
-            // 2. Known game library folders & Wine / GPTK / CrossOver game containers
-            for marker in gamePathIndicators {
-                if lowerPath.contains(marker) {
-                    return name.isEmpty ? bundleUrl.deletingPathExtension().lastPathComponent : name
-                }
-            }
-
-            // 3. Unity / Unreal / Steamworks frameworks inside bundle
-            let fwDir = bundleUrl.appendingPathComponent("Contents/Frameworks")
-            let engineMarkers = [
-                "UnityPlayer.dylib",
-                "libsteam_api.dylib",
-                "EOSSDK-Mac-Shipping.dylib"
-            ]
-            for em in engineMarkers {
-                if FileManager.default.fileExists(atPath: fwDir.appendingPathComponent(em).path) {
-                    return name.isEmpty ? bundleUrl.deletingPathExtension().lastPathComponent : name
-                }
-            }
         }
 
-        if let exePath = app.executableURL?.path.lowercased() {
-            for exPath in excludedPathMarkers where exePath.contains(exPath) {
-                return nil
-            }
-            if exePath.contains("wine64-preloader") || exePath.contains("wine-preloader") || exePath.contains("-mac-shipping") {
-                return name.isEmpty ? "Wine / Native Game" : name
-            }
-            for marker in gamePathIndicators where exePath.contains(marker) {
+        // 2. Exclusive display capture (fullscreen 3D games)
+        if CGDisplayIsCaptured(CGMainDisplayID()) != 0 {
+            return name.isEmpty ? exeName : name
+        }
+
+        // 3. Fullscreen window + game signal (hidden cursor or game path/engine)
+        if isWindowFullscreen(pid: app.processIdentifier) {
+            if !CGCursorIsVisible() {
                 return name.isEmpty ? exeName : name
+            }
+
+            if let bundleUrl = app.bundleURL {
+                let lowerPath = bundleUrl.path.lowercased()
+                for marker in gamePathIndicators where lowerPath.contains(marker) {
+                    return name.isEmpty ? bundleUrl.deletingPathExtension().lastPathComponent : name
+                }
+                let fwDir = bundleUrl.appendingPathComponent("Contents/Frameworks")
+                for em in ["UnityPlayer.dylib", "libsteam_api.dylib", "EOSSDK-Mac-Shipping.dylib"] {
+                    if FileManager.default.fileExists(atPath: fwDir.appendingPathComponent(em).path) {
+                        return name.isEmpty ? bundleUrl.deletingPathExtension().lastPathComponent : name
+                    }
+                }
+            }
+
+            if let exePath = app.executableURL?.path.lowercased() {
+                if exePath.contains("wine64-preloader") || exePath.contains("wine-preloader") || exePath.contains("-mac-shipping") {
+                    return name.isEmpty ? "Wine / Native Game" : name
+                }
+                for marker in gamePathIndicators where exePath.contains(marker) {
+                    return name.isEmpty ? exeName : name
+                }
             }
         }
 

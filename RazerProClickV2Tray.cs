@@ -48,6 +48,24 @@ namespace RazerProClickTray
         [DllImport("user32.dll")]
         public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT { public int X; public int Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct CURSORINFO
+        {
+            public int cbSize;
+            public int flags;
+            public IntPtr hCursor;
+            public POINT ptScreenPos;
+        }
+
+        [DllImport("user32.dll")]
+        public static extern bool GetCursorInfo(ref CURSORINFO pci);
+
+        [DllImport("user32.dll")]
+        public static extern bool GetClipCursor(out RECT lpRect);
+
         public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
 
         [DllImport("user32.dll")]
@@ -184,97 +202,6 @@ namespace RazerProClickTray
 
     public static class GameDetector
     {
-        private static readonly HashSet<string> ExcludedProcessNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            // Windows Shell & System
-            "explorer", "dwm", "shellexperiencehost", "searchhost", "searchui", "startmenuexperiencehost",
-            "applicationframehost", "systemsettings", "taskmgr", "cmd", "powershell", "pwsh", "windowsterminal",
-            "conhost", "wscript", "cscript", "msiexec", "svchost", "csrss", "wininit", "winlogon", "lsass",
-            "services", "smss", "fontdrvhost", "sihost", "taskhostw", "runtimebroker", "backgroundtaskhost",
-            "LockApp", "LogonUI", "TextInputHost", "WidgetService", "Widgets", "dllhost", "smartscreen",
-            "calculatorapp", "calc", "winstore.app", "snippingtool", "screensketch", "mspaint", "paintstudio.view",
-
-            // Wallpaper & Desktop Customization Apps (Wallpaper Engine, Lively, Rainmeter, PowerToys, etc.)
-            "wallpaper32", "wallpaper64", "wallpaperservice32", "wallpaperservice64", "webwallpaper32", "webwallpaper64",
-            "edgewallpaper32", "edgewallpaper64", "ui32", "applicationinject32", "applicationinject64", "diagnostics32",
-            "lively", "livelywpf", "livelycefsharp", "rainmeter", "translucenttb", "fences", "deskscapes",
-            "start11", "startallback", "powertoys", "powertoys.awake", "powertoys.fancyzones", "powertoys.peek.ui",
-            "powertoys.powerlauncher", "powertoys.colorpickerui", "autohotkey", "autohotkey64",
-
-            // Photo, Image, Screenshot & Creative Apps (Microsoft Photos, Photoshop, ShareX, Viewers, etc.)
-            "photos", "microsoft.photos", "photosapp", "photoviewer", "sharex", "greenshot", "lightshot", "flameshot",
-            "irfanview", "i_view64", "i_view32", "xnview", "xnviewmp", "honeyview", "bandiview", "imageglass",
-            "nomacs", "fsviewer", "jpegview", "pureref", "photoshop", "lightroom", "lightroomclassic", "illustrator",
-            "indesign", "aftereffects", "premiere", "adobe premiere pro", "affinityphoto", "affinitydesigner",
-            "gimp-2.10", "gimp", "krita", "aseprite", "blender", "canva", "figma",
-
-            // Video, Music & Media Players (including fullscreen playback)
-            "vlc", "mpv", "mpvnet", "mpc-hc", "mpc-hc64", "mpc-be", "mpc-be64", "potplayer", "potplayermini",
-            "potplayermini64", "kmplayer", "gom", "gom64", "wmplayer", "video.ui", "microsoft.media.player",
-            "spotify", "itunes", "applemusic", "music.ui", "jellyfinmediaplayer", "plex", "plexhtpc", "kodi",
-            "stremio", "netflix", "primevideo", "resolve", "davinciresolve", "handbrake", "obs64", "obs32",
-
-            // Browsers, Dev Tools, Office, Chat & Remote Desktop
-            "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "zen", "waterfox", "thorium",
-            "code", "cursor", "windsurf", "devenv", "rider64", "idea64", "pycharm64", "clion64", "notepad", "notepad++",
-            "winword", "excel", "powerpnt", "onenote", "outlook", "olk", "acrobat", "acrord32", "foxitreader", "sumatrapdf",
-            "discord", "slack", "teams", "ms-teams", "telegram", "whatsapp", "signal", "zoom",
-            "mstsc", "anydesk", "teamviewer", "parsec", "moonlight", "rustdesk", "vmware-vmx", "virtualboxvm",
-
-            // Game Launchers, Overlays & Hardware Utilities (not actual games)
-            "steamwebhelper", "steam", "steamservice", "epicgameslauncher", "epicwebhelper", "galaxyclient",
-            "galaxyclient helper", "ea", "eadesktop", "eabackgroundservice", "upc", "ubisoftconnect", "battle.net",
-            "agent", "riotclientservices", "riotclientux", "riotclientuxrender", "playnite.desktopapp",
-            "playnite.fullscreenapp", "gamingapp", "xboxpcapp", "xboxgamebar", "gamebar", "gamebarftserver",
-            "losslessscaling", "borderlessgaming", "controllercompanion", "soundpad", "crosshairx", "hudsight", "dsx",
-            "ds4windows", "rewasd", "voicemod", "vrcompositor", "vrmonitor", "vrdashboard", "steamvr",
-            "nvcontainer", "nvidia share", "nvidia web helper", "nvidia app", "amdrsserv", "radeonsoftware", "AMDRSSrcExt",
-            "cpuz", "gpuz", "hwinfo64", "msiafterburner", "rtss", "fancontrol", "icue", "lghub", "synapse3",
-            "razerproclickv2tray", "7zfm", "winrar", "everything", "wiztree"
-        };
-
-        private static readonly string[] ExcludedPathIndicators = new string[]
-        {
-            @"\wallpaper_engine\",
-            @"\lossless scaling\",
-            @"\sharex\",
-            @"\borderless gaming\",
-            @"\controller companion\",
-            @"\soundpad\",
-            @"\crosshair x\",
-            @"\hudsight\",
-            @"\dsx\",
-            @"\steamvr\",
-            @"\ovrlibrary\",
-            @"\aseprite\",
-            @"\blender\",
-            @"\obs studio\",
-            @"\krita\",
-            @"\adobe\",
-            @"\jellyfin\",
-            @"\plex\",
-            @"\videolan\",
-            @"\blackmagic design\",
-            @"\microsoft office\",
-            @"\libreoffice\",
-            @"\windowsapps\microsoft.windows.",
-            @"\windowsapps\microsoft.photos",
-            @"\windowsapps\microsoft.paint",
-            @"\windowsapps\microsoft.zune",
-            @"\windowsapps\microsoft.media",
-            @"\windowsapps\microsoft.gamingapp",
-            @"\windowsapps\microsoft.xbox",
-            @"\windowsapps\microsoft.bing",
-            @"\windowsapps\microsoft.todos",
-            @"\windowsapps\microsoft.screensketch",
-            @"\windowsapps\microsoft.outlook",
-            @"\windowsapps\microsoft.yourphone",
-            @"\windowsapps\microsoft.office",
-            @"\windowsapps\microsoft.whiteboard",
-            @"\windowsapps\clipchamp",
-            @"\windowsapps\microsoftcorporationii."
-        };
-
         private static readonly string[] GamePathIndicators = new string[]
         {
             @"\steamapps\common\",
@@ -332,7 +259,7 @@ namespace RazerProClickTray
         private struct CachedProcessVerdict
         {
             public string ProcessName;
-            public bool IsExcludedBuiltIn;
+            public bool IsSystemBinary;
             public bool IsKnownGameByPathOrDisk;
         }
 
@@ -377,13 +304,13 @@ namespace RazerProClickTray
                         return false;
 
                     string pName = Path.GetFileNameWithoutExtension(exePath);
-                    bool isExcluded = IsExcludedByNameOrPath(exePath, pName);
-                    bool isGameOnDisk = !isExcluded && CheckExePathOnce(exePath, pName);
+                    bool isSys = IsSystemOrSelf(exePath, pName);
+                    bool isGameOnDisk = !isSys && CheckExePathOnce(exePath, pName);
 
                     verdict = new CachedProcessVerdict
                     {
                         ProcessName = pName,
-                        IsExcludedBuiltIn = isExcluded,
+                        IsSystemBinary = isSys,
                         IsKnownGameByPathOrDisk = isGameOnDisk
                     };
 
@@ -395,46 +322,69 @@ namespace RazerProClickTray
                 }
 
                 string procName = verdict.ProcessName;
-                if (string.IsNullOrEmpty(procName)) return false;
+                if (string.IsNullOrEmpty(procName) || verdict.IsSystemBinary)
+                    return false;
 
-                // 1. User-excluded apps NEVER trigger Game Boost
+                // 1. User-excluded apps never trigger Game Boost
                 if (userExcludedApps != null && userExcludedApps.Contains(procName))
                     return false;
 
-                // 2. User-explicitly-added custom games ALWAYS trigger Game Boost
+                // 2. User-added custom games always trigger Game Boost (even if windowed)
                 if (userCustomGames != null && userCustomGames.Contains(procName))
                 {
                     detectedGameName = procName;
                     return true;
                 }
 
-                // 3. Built-in desktop/wallpaper/photo/media exclusions NEVER trigger Game Boost
-                if (verdict.IsExcludedBuiltIn)
-                    return false;
-
-                // 4. Known game directories & game engine modules
-                if (verdict.IsKnownGameByPathOrDisk)
+                // 3. Automatic Exclusive Fullscreen 3D (Windows QUNS_RUNNING_D3D_FULL_SCREEN == 3)
+                int quns;
+                if (NativeWin32.SHQueryUserNotificationState(out quns) == 0 && quns == 3)
                 {
-                    detectedGameName = procName;
-                    return true;
+                    if (IsFullscreenWindow(fgHwnd))
+                    {
+                        detectedGameName = procName;
+                        return true;
+                    }
                 }
 
-                // 5. Optional Fullscreen 3D fallback for unlisted standalone games
-                if (allowFullscreenFallback)
+                // 4. Automatic Borderless Fullscreen + Game Signal (Game Path/Engine OR Hidden/Clipped Cursor)
+                // Windowed desktop utilities (even inside Steam/WindowsApps) and fullscreen media/photo viewers
+                // do not satisfy both borderless fullscreen AND a game/mouse-capture signal.
+                if (IsFullscreenWindow(fgHwnd))
                 {
-                    int quns;
-                    if (NativeWin32.SHQueryUserNotificationState(out quns) == 0 && quns == 3)
+                    if (verdict.IsKnownGameByPathOrDisk || IsCursorCapturedOrHidden(fgHwnd))
                     {
-                        if (IsFullscreenWindow(fgHwnd))
-                        {
-                            detectedGameName = procName + " (Fullscreen 3D)";
-                            return true;
-                        }
+                        detectedGameName = procName;
+                        return true;
                     }
                 }
             }
             catch { }
 
+            return false;
+        }
+
+        private static bool IsCursorCapturedOrHidden(IntPtr hWnd)
+        {
+            try
+            {
+                NativeWin32.CURSORINFO ci = new NativeWin32.CURSORINFO();
+                ci.cbSize = Marshal.SizeOf(typeof(NativeWin32.CURSORINFO));
+                if (NativeWin32.GetCursorInfo(ref ci) && ci.flags == 0)
+                    return true;
+
+                NativeWin32.RECT clip;
+                if (NativeWin32.GetClipCursor(out clip))
+                {
+                    Screen scr = Screen.FromHandle(hWnd);
+                    Rectangle b = scr.Bounds;
+                    int cw = clip.Right - clip.Left;
+                    int ch = clip.Bottom - clip.Top;
+                    if (cw > 0 && ch > 0 && (cw < b.Width - 4 || ch < b.Height - 4))
+                        return true;
+                }
+            }
+            catch { }
             return false;
         }
 
@@ -475,21 +425,11 @@ namespace RazerProClickTray
             return false;
         }
 
-        private static bool IsExcludedByNameOrPath(string exePath, string pName)
+        private static bool IsSystemOrSelf(string exePath, string pName)
         {
-            if (ExcludedProcessNames.Contains(pName))
+            if (string.Equals(pName, "RazerProClickV2Tray", StringComparison.OrdinalIgnoreCase))
                 return true;
-
-            string lowerPath = exePath.ToLowerInvariant();
-            if (lowerPath.StartsWith(WindowsDirPrefix))
-                return true;
-
-            for (int i = 0; i < ExcludedPathIndicators.Length; i++)
-            {
-                if (lowerPath.Contains(ExcludedPathIndicators[i]))
-                    return true;
-            }
-            return false;
+            return exePath.ToLowerInvariant().StartsWith(WindowsDirPrefix);
         }
 
         private static bool CheckExePathOnce(string exePath, string pName)
