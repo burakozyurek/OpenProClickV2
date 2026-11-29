@@ -186,19 +186,93 @@ namespace RazerProClickTray
     {
         private static readonly HashSet<string> ExcludedProcessNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
+            // Windows Shell & System
             "explorer", "dwm", "shellexperiencehost", "searchhost", "searchui", "startmenuexperiencehost",
             "applicationframehost", "systemsettings", "taskmgr", "cmd", "powershell", "pwsh", "windowsterminal",
             "conhost", "wscript", "cscript", "msiexec", "svchost", "csrss", "wininit", "winlogon", "lsass",
             "services", "smss", "fontdrvhost", "sihost", "taskhostw", "runtimebroker", "backgroundtaskhost",
-            "LockApp", "LogonUI", "TextInputHost", "textinputhost", "WidgetService", "Widgets",
-            "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc",
-            "code", "devenv", "rider64", "idea64", "pycharm64", "clion64", "notepad", "notepad++",
-            "discord", "slack", "teams", "ms-teams", "telegram", "whatsapp", "signal", "spotify", "vlc",
-            "steamwebhelper", "steam", "epicgameslauncher", "epicwebhelper", "galaxyclient", "galaxyclient helper",
-            "ea", "eadesktop", "eabackgroundservice", "upc", "ubisoftconnect", "battle.net", "agent",
-            "riotclientservices", "riotclientux", "riotclientuxrender", "playnite.desktopapp", "playnite.fullscreenapp",
-            "nvcontainer", "nvidia share", "nvidia web helper", "amdrsserv", "radeonsoftware", "AMDRSSrcExt",
-            "razerproclickv2tray", "obs64", "obs32"
+            "LockApp", "LogonUI", "TextInputHost", "WidgetService", "Widgets", "dllhost", "smartscreen",
+            "calculatorapp", "calc", "winstore.app", "snippingtool", "screensketch", "mspaint", "paintstudio.view",
+
+            // Wallpaper & Desktop Customization Apps (Wallpaper Engine, Lively, Rainmeter, PowerToys, etc.)
+            "wallpaper32", "wallpaper64", "wallpaperservice32", "wallpaperservice64", "webwallpaper32", "webwallpaper64",
+            "edgewallpaper32", "edgewallpaper64", "ui32", "applicationinject32", "applicationinject64", "diagnostics32",
+            "lively", "livelywpf", "livelycefsharp", "rainmeter", "translucenttb", "fences", "deskscapes",
+            "start11", "startallback", "powertoys", "powertoys.awake", "powertoys.fancyzones", "powertoys.peek.ui",
+            "powertoys.powerlauncher", "powertoys.colorpickerui", "autohotkey", "autohotkey64",
+
+            // Photo, Image, Screenshot & Creative Apps (Microsoft Photos, Photoshop, ShareX, Viewers, etc.)
+            "photos", "microsoft.photos", "photosapp", "photoviewer", "sharex", "greenshot", "lightshot", "flameshot",
+            "irfanview", "i_view64", "i_view32", "xnview", "xnviewmp", "honeyview", "bandiview", "imageglass",
+            "nomacs", "fsviewer", "jpegview", "pureref", "photoshop", "lightroom", "lightroomclassic", "illustrator",
+            "indesign", "aftereffects", "premiere", "adobe premiere pro", "affinityphoto", "affinitydesigner",
+            "gimp-2.10", "gimp", "krita", "aseprite", "blender", "canva", "figma",
+
+            // Video, Music & Media Players (including fullscreen playback)
+            "vlc", "mpv", "mpvnet", "mpc-hc", "mpc-hc64", "mpc-be", "mpc-be64", "potplayer", "potplayermini",
+            "potplayermini64", "kmplayer", "gom", "gom64", "wmplayer", "video.ui", "microsoft.media.player",
+            "spotify", "itunes", "applemusic", "music.ui", "jellyfinmediaplayer", "plex", "plexhtpc", "kodi",
+            "stremio", "netflix", "primevideo", "resolve", "davinciresolve", "handbrake", "obs64", "obs32",
+
+            // Browsers, Dev Tools, Office, Chat & Remote Desktop
+            "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "zen", "waterfox", "thorium",
+            "code", "cursor", "windsurf", "devenv", "rider64", "idea64", "pycharm64", "clion64", "notepad", "notepad++",
+            "winword", "excel", "powerpnt", "onenote", "outlook", "olk", "acrobat", "acrord32", "foxitreader", "sumatrapdf",
+            "discord", "slack", "teams", "ms-teams", "telegram", "whatsapp", "signal", "zoom",
+            "mstsc", "anydesk", "teamviewer", "parsec", "moonlight", "rustdesk", "vmware-vmx", "virtualboxvm",
+
+            // Game Launchers, Overlays & Hardware Utilities (not actual games)
+            "steamwebhelper", "steam", "steamservice", "epicgameslauncher", "epicwebhelper", "galaxyclient",
+            "galaxyclient helper", "ea", "eadesktop", "eabackgroundservice", "upc", "ubisoftconnect", "battle.net",
+            "agent", "riotclientservices", "riotclientux", "riotclientuxrender", "playnite.desktopapp",
+            "playnite.fullscreenapp", "gamingapp", "xboxpcapp", "xboxgamebar", "gamebar", "gamebarftserver",
+            "losslessscaling", "borderlessgaming", "controllercompanion", "soundpad", "crosshairx", "hudsight", "dsx",
+            "ds4windows", "rewasd", "voicemod", "vrcompositor", "vrmonitor", "vrdashboard", "steamvr",
+            "nvcontainer", "nvidia share", "nvidia web helper", "nvidia app", "amdrsserv", "radeonsoftware", "AMDRSSrcExt",
+            "cpuz", "gpuz", "hwinfo64", "msiafterburner", "rtss", "fancontrol", "icue", "lghub", "synapse3",
+            "razerproclickv2tray", "7zfm", "winrar", "everything", "wiztree"
+        };
+
+        private static readonly string[] ExcludedPathIndicators = new string[]
+        {
+            @"\wallpaper_engine\",
+            @"\lossless scaling\",
+            @"\sharex\",
+            @"\borderless gaming\",
+            @"\controller companion\",
+            @"\soundpad\",
+            @"\crosshair x\",
+            @"\hudsight\",
+            @"\dsx\",
+            @"\steamvr\",
+            @"\ovrlibrary\",
+            @"\aseprite\",
+            @"\blender\",
+            @"\obs studio\",
+            @"\krita\",
+            @"\adobe\",
+            @"\jellyfin\",
+            @"\plex\",
+            @"\videolan\",
+            @"\blackmagic design\",
+            @"\microsoft office\",
+            @"\libreoffice\",
+            @"\windowsapps\microsoft.windows.",
+            @"\windowsapps\microsoft.photos",
+            @"\windowsapps\microsoft.paint",
+            @"\windowsapps\microsoft.zune",
+            @"\windowsapps\microsoft.media",
+            @"\windowsapps\microsoft.gamingapp",
+            @"\windowsapps\microsoft.xbox",
+            @"\windowsapps\microsoft.bing",
+            @"\windowsapps\microsoft.todos",
+            @"\windowsapps\microsoft.screensketch",
+            @"\windowsapps\microsoft.outlook",
+            @"\windowsapps\microsoft.yourphone",
+            @"\windowsapps\microsoft.office",
+            @"\windowsapps\microsoft.whiteboard",
+            @"\windowsapps\clipchamp",
+            @"\windowsapps\microsoftcorporationii."
         };
 
         private static readonly string[] GamePathIndicators = new string[]
@@ -209,13 +283,28 @@ namespace RazerProClickTray
             @"\gog galaxy\games\",
             @"\gog games\",
             @"\xboxgames\",
-            @"\windowsapps\microsoft.",
+            @"\modifiablewindowsapps\",
             @"\ea games\",
             @"\origin games\",
             @"\ubisoft\ubisoft game launcher\games\",
             @"\riot games\",
             @"\battle.net\",
+            @"\hoyoverse\",
+            @"\cognosphere\",
+            @"\minecraft",
             @"\games\"
+        };
+
+        private static readonly string[] KnownStandaloneGames = new string[]
+        {
+            "Minecraft.Windows",
+            "RobloxPlayerBeta",
+            "eurotrucks2",
+            "amtrucks",
+            "League of Legends",
+            "VALORANT-Win64-Shipping",
+            "cs2",
+            "dota2"
         };
 
         private static readonly string[] EngineModuleIndicators = new string[]
@@ -243,6 +332,7 @@ namespace RazerProClickTray
         private struct CachedProcessVerdict
         {
             public string ProcessName;
+            public bool IsExcludedBuiltIn;
             public bool IsKnownGameByPathOrDisk;
         }
 
@@ -260,7 +350,7 @@ namespace RazerProClickTray
             }
         }
 
-        public static bool IsForegroundGameActive(HashSet<string> userCustomGames, out string detectedGameName)
+        public static bool IsForegroundGameActive(HashSet<string> userCustomGames, HashSet<string> userExcludedApps, bool allowFullscreenFallback, out string detectedGameName)
         {
             detectedGameName = null;
 
@@ -287,16 +377,13 @@ namespace RazerProClickTray
                         return false;
 
                     string pName = Path.GetFileNameWithoutExtension(exePath);
-                    bool isGameOnDisk = false;
-
-                    if (!ExcludedProcessNames.Contains(pName))
-                    {
-                        isGameOnDisk = CheckExePathOnce(exePath, pName);
-                    }
+                    bool isExcluded = IsExcludedByNameOrPath(exePath, pName);
+                    bool isGameOnDisk = !isExcluded && CheckExePathOnce(exePath, pName);
 
                     verdict = new CachedProcessVerdict
                     {
                         ProcessName = pName,
+                        IsExcludedBuiltIn = isExcluded,
                         IsKnownGameByPathOrDisk = isGameOnDisk
                     };
 
@@ -310,28 +397,39 @@ namespace RazerProClickTray
                 string procName = verdict.ProcessName;
                 if (string.IsNullOrEmpty(procName)) return false;
 
+                // 1. User-excluded apps NEVER trigger Game Boost
+                if (userExcludedApps != null && userExcludedApps.Contains(procName))
+                    return false;
+
+                // 2. User-explicitly-added custom games ALWAYS trigger Game Boost
                 if (userCustomGames != null && userCustomGames.Contains(procName))
                 {
                     detectedGameName = procName;
                     return true;
                 }
 
-                if (ExcludedProcessNames.Contains(procName))
+                // 3. Built-in desktop/wallpaper/photo/media exclusions NEVER trigger Game Boost
+                if (verdict.IsExcludedBuiltIn)
                     return false;
 
+                // 4. Known game directories & game engine modules
                 if (verdict.IsKnownGameByPathOrDisk)
                 {
                     detectedGameName = procName;
                     return true;
                 }
 
-                int quns;
-                if (NativeWin32.SHQueryUserNotificationState(out quns) == 0 && quns == 3)
+                // 5. Optional Fullscreen 3D fallback for unlisted standalone games
+                if (allowFullscreenFallback)
                 {
-                    if (IsFullscreenWindow(fgHwnd))
+                    int quns;
+                    if (NativeWin32.SHQueryUserNotificationState(out quns) == 0 && quns == 3)
                     {
-                        detectedGameName = procName + " (Fullscreen 3D)";
-                        return true;
+                        if (IsFullscreenWindow(fgHwnd))
+                        {
+                            detectedGameName = procName + " (Fullscreen 3D)";
+                            return true;
+                        }
                     }
                 }
             }
@@ -351,7 +449,7 @@ namespace RazerProClickTray
 
                 NativeWin32.GetClassName(hWnd, sharedClassBuilder, sharedClassBuilder.Capacity);
                 string cls = sharedClassBuilder.ToString();
-                if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Windows.UI.Core.CoreWindow")
+                if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Windows.UI.Core.CoreWindow" || cls == "ApplicationFrameWindow")
                     return false;
 
                 NativeWin32.RECT r;
@@ -377,8 +475,31 @@ namespace RazerProClickTray
             return false;
         }
 
+        private static bool IsExcludedByNameOrPath(string exePath, string pName)
+        {
+            if (ExcludedProcessNames.Contains(pName))
+                return true;
+
+            string lowerPath = exePath.ToLowerInvariant();
+            if (lowerPath.StartsWith(WindowsDirPrefix))
+                return true;
+
+            for (int i = 0; i < ExcludedPathIndicators.Length; i++)
+            {
+                if (lowerPath.Contains(ExcludedPathIndicators[i]))
+                    return true;
+            }
+            return false;
+        }
+
         private static bool CheckExePathOnce(string exePath, string pName)
         {
+            for (int i = 0; i < KnownStandaloneGames.Length; i++)
+            {
+                if (string.Equals(pName, KnownStandaloneGames[i], StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
             if (pName.EndsWith("-Win64-Shipping", StringComparison.OrdinalIgnoreCase) ||
                 pName.EndsWith("-Win32-Shipping", StringComparison.OrdinalIgnoreCase) ||
                 pName.EndsWith("-WinGDK-Shipping", StringComparison.OrdinalIgnoreCase))
@@ -387,9 +508,6 @@ namespace RazerProClickTray
             }
 
             string lowerPath = exePath.ToLowerInvariant();
-            if (lowerPath.StartsWith(WindowsDirPrefix))
-                return false;
-
             for (int i = 0; i < GamePathIndicators.Length; i++)
             {
                 if (lowerPath.Contains(GamePathIndicators[i]))
@@ -1895,6 +2013,132 @@ namespace RazerProClickTray
         }
     }
 
+    // Click-through, non-activating OSD toast banner for Game Boost On/Off (never steals game focus or triggers Windows Focus Assist mute)
+    public class GameBoostToastForm : Form
+    {
+        private static GameBoostToastForm activeToast = null;
+        private readonly System.Windows.Forms.Timer closeTimer;
+        private readonly string titleText;
+        private readonly string subText;
+        private readonly Color accentColor;
+        private readonly Font fTitle = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        private readonly Font fSub = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+        private Bitmap toastIcon = null;
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                const int WS_EX_TOPMOST = 0x00000008;
+                const int WS_EX_TRANSPARENT = 0x00000020;
+                const int WS_EX_TOOLWINDOW = 0x00000080;
+                const int WS_EX_NOACTIVATE = 0x08000000;
+                cp.ExStyle |= WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+                return cp;
+            }
+        }
+
+        private GameBoostToastForm(string title, string subtitle, Color accent)
+        {
+            this.titleText = title;
+            this.subText = subtitle;
+            this.accentColor = accent;
+
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.ShowInTaskbar = false;
+            this.StartPosition = FormStartPosition.Manual;
+            this.Size = new Size(320, 62);
+            this.BackColor = Color.FromArgb(25, 28, 34);
+            this.Opacity = 0.96;
+
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            this.Location = new Point(work.Right - this.Width - 16, work.Top + 16);
+
+            try
+            {
+                Stream rs = Assembly.GetExecutingAssembly().GetManifestResourceStream("OpenProClickV2.icon256.png");
+                if (rs != null)
+                {
+                    using (rs) { toastIcon = new Bitmap(rs); }
+                }
+            }
+            catch { }
+
+            using (GraphicsPath gp = UiDrawHelper.CreateRoundedRectPath(0, 0, this.Width, this.Height, 8f))
+            {
+                this.Region = new Region(gp);
+            }
+
+            closeTimer = new System.Windows.Forms.Timer();
+            closeTimer.Interval = 2600;
+            closeTimer.Tick += (s, e) =>
+            {
+                closeTimer.Stop();
+                this.Close();
+            };
+            closeTimer.Start();
+        }
+
+        public static void ShowToast(string title, string subtitle, bool isActivated)
+        {
+            try
+            {
+                if (activeToast != null && !activeToast.IsDisposed)
+                {
+                    activeToast.Close();
+                    activeToast.Dispose();
+                    activeToast = null;
+                }
+                Color accent = isActivated ? Color.FromArgb(230, 90, 255) : Color.FromArgb(68, 214, 44);
+                activeToast = new GameBoostToastForm(title, subtitle, accent);
+                activeToast.Show();
+            }
+            catch { }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.FromArgb(25, 28, 34));
+
+            using (SolidBrush stripeBr = new SolidBrush(accentColor))
+            using (Pen borderPen = new Pen(Color.FromArgb(56, 62, 74), 1f))
+            using (GraphicsPath borderPath = UiDrawHelper.CreateRoundedRectPath(0.5f, 0.5f, this.Width - 2f, this.Height - 2f, 8f))
+            {
+                g.FillRectangle(stripeBr, 0, 0, 5, this.Height);
+                g.DrawPath(borderPen, borderPath);
+            }
+
+            int textX = 16;
+            if (toastIcon != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(toastIcon, new Rectangle(14, 13, 36, 36));
+                textX = 58;
+            }
+
+            TextRenderer.DrawText(g, titleText, fTitle, new Rectangle(textX, 10, this.Width - textX - 10, 22), accentColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, subText, fSub, new Rectangle(textX, 32, this.Width - textX - 10, 20), Color.FromArgb(215, 220, 228), TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (closeTimer != null) closeTimer.Dispose();
+                fTitle.Dispose();
+                fSub.Dispose();
+                if (toastIcon != null) { toastIcon.Dispose(); toastIcon = null; }
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     public class DashboardForm : Form
     {
         private readonly TrayApplicationContext app;
@@ -1939,9 +2183,13 @@ namespace RazerProClickTray
         private int stagedPollingRate = 250;
         private CheckBox chkSyncMonitor;
         private CheckBox chkGameBoost;
+        private CheckBox chkNotifyBoostOn;
+        private CheckBox chkNotifyBoostOff;
         private Label lblGameBoostStatus;
         private HashSet<string> stagedCustomGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private HashSet<string> stagedExcludedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool customGamesModified = false;
+        private bool excludedAppsModified = false;
 
         private DarkSlider sldActiveDpi;
         private DarkNumberBox numActiveDpi;
@@ -2018,7 +2266,7 @@ namespace RazerProClickTray
         private void InitializeDashboardUi()
         {
             this.Text = "Razer Pro Click V2 \u2014 Hardware Control Center";
-            this.ClientSize = new Size(880, 686);
+            this.ClientSize = new Size(880, 708);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = BgDark;
             this.ForeColor = TextPrimary;
@@ -2163,9 +2411,9 @@ namespace RazerProClickTray
             cardHero.Controls.Add(pnlBatteryBar);
 
             // =========================================================================
-            // 2A. TOP-LEFT CARD: POLLING RATE & GAME BOOST (x=16, y=128, w=418, h=204)
+            // 2A. TOP-LEFT CARD: POLLING RATE & GAME BOOST (x=16, y=128, w=418, h=226)
             // =========================================================================
-            Panel cardPoll = CreateCard(leftX, 128, halfW, 204);
+            Panel cardPoll = CreateCard(leftX, 128, halfW, 226);
             this.Controls.Add(cardPoll);
 
             cardPoll.Controls.Add(CreateSectionHeader("POLLING RATE & GAME BOOST", 16, 12));
@@ -2177,8 +2425,8 @@ namespace RazerProClickTray
                 {
                     Text = rate + " Hz",
                     Tag = rate,
-                    Location = new Point(16 + i * 98, 38),
-                    Size = new Size(92, 34),
+                    Location = new Point(16 + i * 98, 36),
+                    Size = new Size(92, 32),
                     FillColor = ControlBg,
                     BorderColor = CardBorder,
                     ForeColor = TextPrimary,
@@ -2193,7 +2441,7 @@ namespace RazerProClickTray
                     chkSyncMonitor.Checked = false;
                     isPopulating = false;
                     UpdatePollButtonHighlights();
-                    MarkPending("Pending polling rate change \u2014 click Apply to save");
+                    MarkPending("Pending polling rate change \u2014 click Apply Changes to save");
                 };
                 cardPoll.Controls.Add(btn);
                 btnPollRates[i] = btn;
@@ -2205,7 +2453,7 @@ namespace RazerProClickTray
             chkSyncMonitor = new CheckBox
             {
                 Text = string.Format("Sync Desktop Rate with Display ({0} Hz \u2192 {1} Hz)", dispHz, syncHz),
-                Location = new Point(16, 84),
+                Location = new Point(16, 78),
                 AutoSize = true,
                 ForeColor = TextPrimary,
                 UseMnemonic = false
@@ -2225,8 +2473,8 @@ namespace RazerProClickTray
 
             chkGameBoost = new CheckBox
             {
-                Text = "Auto-Boost to 1000 Hz in Games (0% Idle CPU)",
-                Location = new Point(16, 110),
+                Text = "Auto-Boost to 1000 Hz in Games (Desktop Apps Excluded)",
+                Location = new Point(16, 103),
                 AutoSize = true,
                 ForeColor = TextPrimary,
                 UseMnemonic = false
@@ -2238,10 +2486,32 @@ namespace RazerProClickTray
             };
             cardPoll.Controls.Add(chkGameBoost);
 
+            chkNotifyBoostOn = new CheckBox
+            {
+                Text = "Notify When Activated",
+                Location = new Point(16, 128),
+                AutoSize = true,
+                ForeColor = TextSecondary,
+                UseMnemonic = false
+            };
+            chkNotifyBoostOn.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
+            cardPoll.Controls.Add(chkNotifyBoostOn);
+
+            chkNotifyBoostOff = new CheckBox
+            {
+                Text = "Notify When Disabled",
+                Location = new Point(214, 128),
+                AutoSize = true,
+                ForeColor = TextSecondary,
+                UseMnemonic = false
+            };
+            chkNotifyBoostOff.CheckedChanged += (s, e) => { if (!isPopulating) MarkPending(); };
+            cardPoll.Controls.Add(chkNotifyBoostOff);
+
             lblGameBoostStatus = new Label
             {
                 Text = "Game Boost: Standby",
-                Location = new Point(16, 138),
+                Location = new Point(16, 156),
                 Size = new Size(386, 18),
                 AutoEllipsis = true,
                 Font = fontSection,
@@ -2250,7 +2520,7 @@ namespace RazerProClickTray
             };
             cardPoll.Controls.Add(lblGameBoostStatus);
 
-            Button btnAddGame = CreateSecondaryButton("+ Add Game .exe", 16, 164, 188, 26);
+            DarkRoundButton btnAddGame = CreateSecondaryButton("+ Add Game", 16, 184, 124, 28);
             btnAddGame.Font = fontSmall;
             btnAddGame.Click += (s, e) =>
             {
@@ -2263,29 +2533,57 @@ namespace RazerProClickTray
                         string procName = Path.GetFileNameWithoutExtension(ofd.FileName);
                         if (!string.IsNullOrEmpty(procName))
                         {
+                            stagedExcludedApps.Remove(procName);
                             stagedCustomGames.Add(procName);
                             customGamesModified = true;
-                            MarkPending("Added '" + procName + ".exe' \u2014 click Apply to save");
+                            excludedAppsModified = true;
+                            MarkPending("Added '" + procName + ".exe' to games \u2014 click Apply Changes");
                         }
                     }
                 }
             };
             cardPoll.Controls.Add(btnAddGame);
 
-            Button btnClearGames = CreateSecondaryButton("Clear Custom List", 214, 164, 188, 26);
+            DarkRoundButton btnExcludeApp = CreateSecondaryButton("Exclude App", 147, 184, 124, 28);
+            btnExcludeApp.Font = fontSmall;
+            btnExcludeApp.Click += (s, e) =>
+            {
+                using (OpenFileDialog ofd = new OpenFileDialog())
+                {
+                    ofd.Title = "Select a Desktop App (.exe) to Never Trigger Game Boost";
+                    ofd.Filter = "Executable Files (*.exe)|*.exe";
+                    if (ofd.ShowDialog(this) == DialogResult.OK)
+                    {
+                        string procName = Path.GetFileNameWithoutExtension(ofd.FileName);
+                        if (!string.IsNullOrEmpty(procName))
+                        {
+                            stagedCustomGames.Remove(procName);
+                            stagedExcludedApps.Add(procName);
+                            customGamesModified = true;
+                            excludedAppsModified = true;
+                            MarkPending("Excluded '" + procName + ".exe' \u2014 click Apply Changes");
+                        }
+                    }
+                }
+            };
+            cardPoll.Controls.Add(btnExcludeApp);
+
+            DarkRoundButton btnClearGames = CreateSecondaryButton("Reset Lists", 278, 184, 124, 28);
             btnClearGames.Font = fontSmall;
             btnClearGames.Click += (s, e) =>
             {
                 stagedCustomGames.Clear();
+                stagedExcludedApps.Clear();
                 customGamesModified = true;
-                MarkPending("Cleared custom game list \u2014 click Apply to save");
+                excludedAppsModified = true;
+                MarkPending("Reset custom game & excluded app lists \u2014 click Apply Changes");
             };
             cardPoll.Controls.Add(btnClearGames);
 
             // =========================================================================
-            // 2B. TOP-RIGHT CARD: DPI SENSITIVITY & 5 STAGES (x=446, y=128, w=418, h=204)
+            // 2B. TOP-RIGHT CARD: DPI SENSITIVITY & 5 STAGES (x=446, y=128, w=418, h=226)
             // =========================================================================
-            Panel cardDpi = CreateCard(rightX, 128, halfW, 204);
+            Panel cardDpi = CreateCard(rightX, 128, halfW, 226);
             this.Controls.Add(cardDpi);
 
             cardDpi.Controls.Add(CreateSectionHeader("DPI SENSITIVITY & ONBOARD STAGES", 16, 12));
@@ -2293,7 +2591,7 @@ namespace RazerProClickTray
             cardDpi.Controls.Add(new Label
             {
                 Text = "Active Sensitivity (100 \u2013 30,000 DPI):",
-                Location = new Point(16, 42),
+                Location = new Point(16, 44),
                 Size = new Size(280, 20),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
@@ -2301,8 +2599,8 @@ namespace RazerProClickTray
 
             numActiveDpi = new DarkNumberBox(100, 30000, 50, 1600, fontBoldBtn)
             {
-                Location = new Point(312, 37),
-                Size = new Size(90, 27)
+                Location = new Point(312, 39),
+                Size = new Size(90, 28)
             };
             cardDpi.Controls.Add(numActiveDpi);
 
@@ -2313,7 +2611,7 @@ namespace RazerProClickTray
                 Step = 50,
                 Value = 1600,
                 BackColor = CardBg,
-                Location = new Point(12, 70),
+                Location = new Point(12, 78),
                 Size = new Size(394, 24)
             };
             cardDpi.Controls.Add(sldActiveDpi);
@@ -2342,7 +2640,7 @@ namespace RazerProClickTray
             {
                 Text = "Onboard Hardware Stages (click stage to activate):",
                 Font = fontSmall,
-                Location = new Point(16, 102),
+                Location = new Point(16, 116),
                 Size = new Size(386, 18),
                 ForeColor = TextSecondary,
                 UseMnemonic = false
@@ -2358,8 +2656,8 @@ namespace RazerProClickTray
                 {
                     Text = "Stage " + (i + 1),
                     Tag = idx,
-                    Location = new Point(stgX, 126),
-                    Size = new Size(74, 26),
+                    Location = new Point(stgX, 142),
+                    Size = new Size(74, 28),
                     FillColor = ControlBg,
                     BorderColor = CardBorder,
                     ForeColor = TextSecondary,
@@ -2385,8 +2683,8 @@ namespace RazerProClickTray
 
                 DarkNumberBox boxStg = new DarkNumberBox(100, 30000, 50, defaultStg[i], fontRegular)
                 {
-                    Location = new Point(stgX, 158),
-                    Size = new Size(74, 27)
+                    Location = new Point(stgX, 176),
+                    Size = new Size(74, 28)
                 };
                 boxStg.ValueChanged += (s, e) =>
                 {
@@ -2408,9 +2706,9 @@ namespace RazerProClickTray
             UpdateStageButtonHighlights();
 
             // =========================================================================
-            // 3. MIDDLE FULL-WIDTH CARD: 2-COLUMN BUTTON REMAPPING (x=16, y=344, w=848, h=106)
+            // 3. MIDDLE FULL-WIDTH CARD: 2-COLUMN BUTTON REMAPPING (x=16, y=366, w=848, h=106)
             // =========================================================================
-            Panel cardButtons = CreateCard(leftX, 344, fullW, 106);
+            Panel cardButtons = CreateCard(leftX, 366, fullW, 106);
             cardButtons.Paint += (s, e) =>
             {
                 e.Graphics.DrawLine(penDivider, 424, 38, 424, 92);
@@ -2478,9 +2776,9 @@ namespace RazerProClickTray
             cardButtons.Controls.Add(cmbTiltMode);
 
             // =========================================================================
-            // 4A. BOTTOM-LEFT CARD: CHROMA UNDERGLOW LIGHTING (x=16, y=462, w=418, h=158)
+            // 4A. BOTTOM-LEFT CARD: CHROMA UNDERGLOW LIGHTING (x=16, y=484, w=418, h=158)
             // =========================================================================
-            Panel cardChroma = CreateCard(leftX, 462, halfW, 158);
+            Panel cardChroma = CreateCard(leftX, 484, halfW, 158);
             this.Controls.Add(cardChroma);
 
             cardChroma.Controls.Add(CreateSectionHeader("CHROMA UNDERGLOW LIGHTING", 16, 12));
@@ -2588,9 +2886,9 @@ namespace RazerProClickTray
             cardChroma.Controls.Add(chkLowBatRedRgb);
 
             // =========================================================================
-            // 4B. BOTTOM-RIGHT CARD: POWER SAVING & SYSTEM TRAY (x=446, y=462, w=418, h=158)
+            // 4B. BOTTOM-RIGHT CARD: POWER SAVING & SYSTEM TRAY (x=446, y=484, w=418, h=158)
             // =========================================================================
-            Panel cardPower = CreateCard(rightX, 462, halfW, 158);
+            Panel cardPower = CreateCard(rightX, 484, halfW, 158);
             this.Controls.Add(cardPower);
 
             cardPower.Controls.Add(CreateSectionHeader("POWER SAVING & SYSTEM TRAY", 16, 12));
@@ -2674,9 +2972,9 @@ namespace RazerProClickTray
             cardPower.Controls.Add(chkStartMinimized);
 
             // =========================================================================
-            // 5. BOTTOM ACTION BAR (y=634, h=36)
+            // 5. BOTTOM ACTION BAR (y=656, h=36)
             // =========================================================================
-            int barY = 634;
+            int barY = 656;
 
             btnRefreshNow = CreateSecondaryButton("Refresh", leftX, barY, 104, 36);
             btnRefreshNow.Click += (s, e) =>
@@ -2780,10 +3078,14 @@ namespace RazerProClickTray
                 stagedPollingRate = 250;
                 chkSyncMonitor.Checked = false;
                 chkGameBoost.Checked = true;
+                chkNotifyBoostOn.Checked = true;
+                chkNotifyBoostOff.Checked = true;
                 UpdatePollButtonHighlights();
 
                 stagedCustomGames.Clear();
+                stagedExcludedApps.Clear();
                 customGamesModified = true;
+                excludedAppsModified = true;
 
                 int[] defaultStg = new int[] { 400, 800, 1600, 3200, 6400 };
                 for (int i = 0; i < 5; i++)
@@ -2842,7 +3144,13 @@ namespace RazerProClickTray
                     app.SetCustomGamesFromUi(stagedCustomGames);
                     customGamesModified = false;
                 }
+                if (excludedAppsModified)
+                {
+                    app.SetExcludedAppsFromUi(stagedExcludedApps);
+                    excludedAppsModified = false;
+                }
 
+                app.SetGameBoostNotificationsFromUi(chkNotifyBoostOn.Checked, chkNotifyBoostOff.Checked);
                 app.SetAutoGameBoostFromUi(chkGameBoost.Checked, false);
                 app.SetSyncWithDisplayFromUi(chkSyncMonitor.Checked, false);
                 if (!chkSyncMonitor.Checked)
@@ -3054,12 +3362,16 @@ namespace RazerProClickTray
                 stagesEdited = false;
                 chromaEdited = false;
                 customGamesModified = false;
+                excludedAppsModified = false;
 
                 stagedCustomGames = app.GetCustomGamesCopy();
+                stagedExcludedApps = app.GetExcludedAppsCopy();
                 chkAutoStart.Checked = app.IsAutoStartEnabled();
                 chkStartMinimized.Checked = app.StartMinimized;
                 chkSyncMonitor.Checked = app.SyncWithDisplayRefreshRate;
                 chkGameBoost.Checked = app.AutoGameBoostEnabled;
+                chkNotifyBoostOn.Checked = app.NotifyGameBoostOn;
+                chkNotifyBoostOff.Checked = app.NotifyGameBoostOff;
 
                 if (app.PreferredChromaEffect >= 0 && app.PreferredChromaEffect < cmbChromaEffect.Items.Count)
                     cmbChromaEffect.SelectedIndex = app.PreferredChromaEffect;
@@ -3141,6 +3453,9 @@ namespace RazerProClickTray
         private ToolStripMenuItem autoStartSubItem;
         private ToolStripMenuItem startMinimizedSubItem;
         private ToolStripMenuItem gameBoostToggleItem;
+        private ToolStripMenuItem notifyBoostOnItem;
+        private ToolStripMenuItem notifyBoostOffItem;
+        private ToolStripMenuItem fullscreenFallbackItem;
         private ToolStripMenuItem syncDisplayRateItem;
 
         private readonly Dictionary<int, ToolStripMenuItem> rateItems = new Dictionary<int, ToolStripMenuItem>();
@@ -3174,6 +3489,9 @@ namespace RazerProClickTray
         private int desktopPollingRate = 250;
         private int refreshSeconds = 30;
         private bool autoGameBoostEnabled = true;
+        private bool notifyGameBoostOn = true;
+        private bool notifyGameBoostOff = true;
+        private bool allowFullscreenFallback = false;
         private bool syncWithDisplayRefreshRate = false;
         private bool startMinimized = true;
         private int preferredChromaEffect = 1;
@@ -3185,6 +3503,7 @@ namespace RazerProClickTray
         private string lastChargedTime = "";
         private DateTime lastChargedWriteUtc = DateTime.MinValue;
         private HashSet<string> customGameExecutables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private HashSet<string> excludedAppExecutables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private bool isGameBoostActive = false;
         private string activeGameName = null;
@@ -3195,6 +3514,8 @@ namespace RazerProClickTray
         public int DesktopPollingRate { get { return desktopPollingRate; } }
         public int RefreshSeconds { get { return refreshSeconds; } }
         public bool AutoGameBoostEnabled { get { return autoGameBoostEnabled; } }
+        public bool NotifyGameBoostOn { get { return notifyGameBoostOn; } }
+        public bool NotifyGameBoostOff { get { return notifyGameBoostOff; } }
         public bool SyncWithDisplayRefreshRate { get { return syncWithDisplayRefreshRate; } }
         public bool StartMinimized { get { return startMinimized; } }
         public int PreferredChromaEffect { get { return preferredChromaEffect; } }
@@ -3334,6 +3655,11 @@ namespace RazerProClickTray
             return new HashSet<string>(customGameExecutables, StringComparer.OrdinalIgnoreCase);
         }
 
+        public HashSet<string> GetExcludedAppsCopy()
+        {
+            return new HashSet<string>(excludedAppExecutables, StringComparer.OrdinalIgnoreCase);
+        }
+
         public void SetCustomGamesFromUi(HashSet<string> games)
         {
             customGameExecutables = new HashSet<string>(games, StringComparer.OrdinalIgnoreCase);
@@ -3341,6 +3667,24 @@ namespace RazerProClickTray
             lastCheckedFgHwnd = IntPtr.Zero;
             SavePreferences();
             CheckGameAndDisplayActivity(IntPtr.Zero, true);
+        }
+
+        public void SetExcludedAppsFromUi(HashSet<string> apps)
+        {
+            excludedAppExecutables = new HashSet<string>(apps, StringComparer.OrdinalIgnoreCase);
+            GameDetector.ClearCache();
+            lastCheckedFgHwnd = IntPtr.Zero;
+            SavePreferences();
+            CheckGameAndDisplayActivity(IntPtr.Zero, true);
+        }
+
+        public void SetGameBoostNotificationsFromUi(bool notifyOn, bool notifyOff)
+        {
+            notifyGameBoostOn = notifyOn;
+            notifyGameBoostOff = notifyOff;
+            if (notifyBoostOnItem != null) notifyBoostOnItem.Checked = notifyOn;
+            if (notifyBoostOffItem != null) notifyBoostOffItem.Checked = notifyOff;
+            SavePreferences();
         }
 
         public void SetDesktopPollingRateFromUi(int rate, bool refreshUi = true)
@@ -3443,7 +3787,30 @@ namespace RazerProClickTray
                     string procName = Path.GetFileNameWithoutExtension(ofd.FileName);
                     if (!string.IsNullOrEmpty(procName))
                     {
+                        excludedAppExecutables.Remove(procName);
                         customGameExecutables.Add(procName);
+                        GameDetector.ClearCache();
+                        lastCheckedFgHwnd = IntPtr.Zero;
+                        SavePreferences();
+                        CheckGameAndDisplayActivity(IntPtr.Zero, true);
+                    }
+                }
+            }
+        }
+
+        public void PromptExcludeAppFromUi(IWin32Window owner)
+        {
+            using (OpenFileDialog ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Select a Desktop App (.exe) to Never Trigger Game Boost";
+                ofd.Filter = "Executable Files (*.exe)|*.exe";
+                if (ofd.ShowDialog(owner) == DialogResult.OK)
+                {
+                    string procName = Path.GetFileNameWithoutExtension(ofd.FileName);
+                    if (!string.IsNullOrEmpty(procName))
+                    {
+                        customGameExecutables.Remove(procName);
+                        excludedAppExecutables.Add(procName);
                         GameDetector.ClearCache();
                         lastCheckedFgHwnd = IntPtr.Zero;
                         SavePreferences();
@@ -3456,9 +3823,11 @@ namespace RazerProClickTray
         public void ClearCustomGamesFromUi()
         {
             customGameExecutables.Clear();
+            excludedAppExecutables.Clear();
             GameDetector.ClearCache();
             lastCheckedFgHwnd = IntPtr.Zero;
             SavePreferences();
+            CheckGameAndDisplayActivity(IntPtr.Zero, true);
         }
 
         private void OnForegroundWindowChanged(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
@@ -3496,6 +3865,18 @@ namespace RazerProClickTray
                         if (gb is int)
                             autoGameBoostEnabled = ((int)gb != 0);
 
+                        object ngon = key.GetValue("NotifyGameBoostOn");
+                        if (ngon is int)
+                            notifyGameBoostOn = ((int)ngon != 0);
+
+                        object ngoff = key.GetValue("NotifyGameBoostOff");
+                        if (ngoff is int)
+                            notifyGameBoostOff = ((int)ngoff != 0);
+
+                        object fsfb = key.GetValue("Fullscreen3dFallback");
+                        if (fsfb is int)
+                            allowFullscreenFallback = ((int)fsfb != 0);
+
                         object sd = key.GetValue("SyncDisplayRefresh");
                         if (sd is int)
                             syncWithDisplayRefreshRate = ((int)sd != 0);
@@ -3532,6 +3913,15 @@ namespace RazerProClickTray
                                 customGameExecutables.Add(part.Trim());
                             }
                         }
+
+                        string excludedList = key.GetValue("ExcludedApps") as string;
+                        if (!string.IsNullOrEmpty(excludedList))
+                        {
+                            foreach (string part in excludedList.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                            {
+                                excludedAppExecutables.Add(part.Trim());
+                            }
+                        }
                     }
                 }
             }
@@ -3549,6 +3939,9 @@ namespace RazerProClickTray
                         key.SetValue("PreferredPollingRate", desktopPollingRate, RegistryValueKind.DWord);
                         key.SetValue("RefreshSeconds", refreshSeconds, RegistryValueKind.DWord);
                         key.SetValue("AutoGameBoost", autoGameBoostEnabled ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue("NotifyGameBoostOn", notifyGameBoostOn ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue("NotifyGameBoostOff", notifyGameBoostOff ? 1 : 0, RegistryValueKind.DWord);
+                        key.SetValue("Fullscreen3dFallback", allowFullscreenFallback ? 1 : 0, RegistryValueKind.DWord);
                         key.SetValue("SyncDisplayRefresh", syncWithDisplayRefreshRate ? 1 : 0, RegistryValueKind.DWord);
                         key.SetValue("StartMinimized", startMinimized ? 1 : 0, RegistryValueKind.DWord);
                         key.SetValue("ChromaEffect", preferredChromaEffect, RegistryValueKind.DWord);
@@ -3561,6 +3954,10 @@ namespace RazerProClickTray
                         string[] arr = new string[customGameExecutables.Count];
                         customGameExecutables.CopyTo(arr);
                         key.SetValue("CustomGames", string.Join(";", arr), RegistryValueKind.String);
+
+                        string[] exArr = new string[excludedAppExecutables.Count];
+                        excludedAppExecutables.CopyTo(exArr);
+                        key.SetValue("ExcludedApps", string.Join(";", exArr), RegistryValueKind.String);
                     }
                 }
             }
@@ -3582,6 +3979,26 @@ namespace RazerProClickTray
                     }
                 }
             });
+        }
+
+        private void ShowGameBoostNotification(bool activated, string gameName)
+        {
+            if (activated && !notifyGameBoostOn) return;
+            if (!activated && !notifyGameBoostOff) return;
+            if (uiSyncContext != null)
+            {
+                uiSyncContext.Post(_ =>
+                {
+                    if (activated)
+                    {
+                        GameBoostToastForm.ShowToast("Game Boost ON \u2022 1000 Hz", "Active game: " + gameName, true);
+                    }
+                    else
+                    {
+                        GameBoostToastForm.ShowToast("Game Boost OFF \u2022 " + desktopPollingRate + " Hz", "Restored desktop polling rate", false);
+                    }
+                }, null);
+            }
         }
 
         private void CheckGameAndDisplayActivity(IntPtr fgHwndHint, bool checkDisplay)
@@ -3606,18 +4023,20 @@ namespace RazerProClickTray
                         isGameBoostActive = false;
                         activeGameName = null;
                         ApplyPollingRateAsync(desktopPollingRate);
+                        ShowGameBoostNotification(false, null);
                     }
                     return;
                 }
 
                 string detectedGame;
-                bool gameRunning = GameDetector.IsForegroundGameActive(customGameExecutables, out detectedGame);
+                bool gameRunning = GameDetector.IsForegroundGameActive(customGameExecutables, excludedAppExecutables, allowFullscreenFallback, out detectedGame);
 
                 if (gameRunning && !isGameBoostActive)
                 {
                     isGameBoostActive = true;
                     activeGameName = detectedGame;
                     ApplyPollingRateAsync(1000);
+                    ShowGameBoostNotification(true, detectedGame);
                 }
                 else if (gameRunning && isGameBoostActive)
                 {
@@ -3630,6 +4049,7 @@ namespace RazerProClickTray
                     isGameBoostActive = false;
                     activeGameName = null;
                     ApplyPollingRateAsync(desktopPollingRate);
+                    ShowGameBoostNotification(false, null);
                 }
             }
             catch { }
@@ -3783,13 +4203,40 @@ namespace RazerProClickTray
             gameBoostToggleItem.Checked = autoGameBoostEnabled;
             gameBoostToggleItem.Click += (s, e) => SetAutoGameBoostFromUi(!autoGameBoostEnabled);
             gameMenu.DropDownItems.Add(gameBoostToggleItem);
+
+            notifyBoostOnItem = new ToolStripMenuItem("Notify When Game Boost Activates");
+            notifyBoostOnItem.Checked = notifyGameBoostOn;
+            notifyBoostOnItem.Click += (s, e) => SetGameBoostNotificationsFromUi(!notifyGameBoostOn, notifyGameBoostOff);
+            gameMenu.DropDownItems.Add(notifyBoostOnItem);
+
+            notifyBoostOffItem = new ToolStripMenuItem("Notify When Game Boost Disables");
+            notifyBoostOffItem.Checked = notifyGameBoostOff;
+            notifyBoostOffItem.Click += (s, e) => SetGameBoostNotificationsFromUi(notifyGameBoostOn, !notifyGameBoostOff);
+            gameMenu.DropDownItems.Add(notifyBoostOffItem);
+
+            fullscreenFallbackItem = new ToolStripMenuItem("Also Detect Unlisted Fullscreen 3D Apps");
+            fullscreenFallbackItem.Checked = allowFullscreenFallback;
+            fullscreenFallbackItem.Click += (s, e) =>
+            {
+                allowFullscreenFallback = !allowFullscreenFallback;
+                fullscreenFallbackItem.Checked = allowFullscreenFallback;
+                lastCheckedFgHwnd = IntPtr.Zero;
+                SavePreferences();
+                CheckGameAndDisplayActivity(IntPtr.Zero, true);
+            };
+            gameMenu.DropDownItems.Add(fullscreenFallbackItem);
+
             gameMenu.DropDownItems.Add(new ToolStripSeparator());
 
             ToolStripMenuItem addGameItem = new ToolStripMenuItem("Add Custom Game Executable (.exe)...");
             addGameItem.Click += (s, e) => PromptAddCustomGameFromUi(null);
             gameMenu.DropDownItems.Add(addGameItem);
 
-            ToolStripMenuItem clearCustomGamesItem = new ToolStripMenuItem("Clear Custom Game List");
+            ToolStripMenuItem excludeAppItem = new ToolStripMenuItem("Exclude Desktop App (.exe)...");
+            excludeAppItem.Click += (s, e) => PromptExcludeAppFromUi(null);
+            gameMenu.DropDownItems.Add(excludeAppItem);
+
+            ToolStripMenuItem clearCustomGamesItem = new ToolStripMenuItem("Reset Custom & Excluded App Lists");
             clearCustomGamesItem.Click += (s, e) => ClearCustomGamesFromUi();
             gameMenu.DropDownItems.Add(clearCustomGamesItem);
             contextMenu.Items.Add(gameMenu);

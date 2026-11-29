@@ -93,10 +93,15 @@ enum MacGameDetector {
         "com.apple.finder", "com.apple.Safari", "com.apple.Terminal", "com.apple.dt.Xcode",
         "com.apple.systempreferences", "com.apple.ActivityMonitor", "com.apple.Music",
         "com.apple.TV", "com.apple.mail", "com.apple.iCal", "com.apple.Notes",
+        "com.apple.Photos", "com.apple.Preview", "com.apple.QuickTimePlayerX", "com.apple.ScreenSharing",
         "com.google.Chrome", "org.mozilla.firefox", "company.thebrowser.Browser",
         "com.brave.Browser", "com.microsoft.edgemac", "com.operasoftware.Opera",
         "com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "com.hnc.Discord",
         "com.tinyspeck.slackmacgap", "com.spotify.client", "org.videolan.vlc",
+        "com.colliderli.iina", "io.mpv", "tv.plex.player.macos", "org.jellyfin.player",
+        "com.adobe.Photoshop", "com.adobe.LightroomClassicCC7", "com.adobe.illustrator",
+        "com.figma.Desktop", "com.canva.CanvaDesktop", "pl.maketheweb.cleanshotx",
+        "com.sindresorhus.Plash", "com.aerialscreensaver.app",
         "com.valvesoftware.steam", "com.valvesoftware.steam.helper",
         "com.epicgames.EpicGamesLauncher", "com.gog.galaxy",
         "com.burakozyurek.openproclickv2"
@@ -105,8 +110,21 @@ enum MacGameDetector {
     private static let excludedNames: Set<String> = [
         "finder", "safari", "chrome", "google chrome", "firefox", "arc", "brave browser",
         "microsoft edge", "code", "cursor", "xcode", "terminal", "iterm2", "warp",
-        "discord", "slack", "spotify", "vlc", "steam", "epic games launcher", "gog galaxy",
-        "battle.net", "openproclickv2", "obs"
+        "photos", "preview", "quicktime player", "iina", "mpv", "vlc", "plex", "jellyfin media player",
+        "wallpaper engine", "plash", "aerial", "iwallpaper", "dynamic wallpaper", "backdrop",
+        "photoshop", "adobe photoshop", "lightroom", "illustrator", "blender", "aseprite", "krita", "gimp",
+        "figma", "canva", "cleanshot x", "discord", "slack", "spotify",
+        "steam", "epic games launcher", "gog galaxy", "battle.net", "openproclickv2", "obs"
+    ]
+
+    private static let excludedPathMarkers: [String] = [
+        "/wallpaper_engine/",
+        "/lossless scaling/",
+        "/sharex/",
+        "/aseprite/",
+        "/blender",
+        "/obs.app",
+        "/adobe "
     ]
 
     private static let gamePathIndicators: [String] = [
@@ -121,12 +139,20 @@ enum MacGameDetector {
         "/games/"
     ]
 
-    static func detectActiveGame(app: NSRunningApplication?, customGames: Set<String>) -> String? {
+    static func detectActiveGame(app: NSRunningApplication?, customGames: Set<String>, excludedApps: Set<String>) -> String? {
         guard let app = app, !app.isTerminated else { return nil }
 
         let name = app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? ""
         let exeName = app.executableURL?.lastPathComponent ?? ""
         let bundleId = app.bundleIdentifier ?? ""
+
+        for ex in excludedApps {
+            if ex.caseInsensitiveCompare(name) == .orderedSame ||
+               ex.caseInsensitiveCompare(exeName) == .orderedSame ||
+               (!bundleId.isEmpty && ex.caseInsensitiveCompare(bundleId) == .orderedSame) {
+                return nil
+            }
+        }
 
         for custom in customGames {
             if custom.caseInsensitiveCompare(name) == .orderedSame ||
@@ -146,6 +172,9 @@ enum MacGameDetector {
         if let bundleUrl = app.bundleURL {
             let lowerPath = bundleUrl.path.lowercased()
             if lowerPath.hasPrefix("/system/") || lowerPath.hasPrefix("/library/core") {
+                return nil
+            }
+            for exPath in excludedPathMarkers where lowerPath.contains(exPath) {
                 return nil
             }
 
@@ -178,6 +207,9 @@ enum MacGameDetector {
         }
 
         if let exePath = app.executableURL?.path.lowercased() {
+            for exPath in excludedPathMarkers where exePath.contains(exPath) {
+                return nil
+            }
             if exePath.contains("wine64-preloader") || exePath.contains("wine-preloader") || exePath.contains("-mac-shipping") {
                 return name.isEmpty ? "Wine / Native Game" : name
             }
@@ -724,6 +756,79 @@ final class BatteryBarView: NSView {
     }
 }
 
+// Non-activating click-through macOS OSD Toast Banner for Game Boost On/Off
+final class GameBoostToastBanner {
+    private static var activePanel: NSPanel?
+    private static var dismissWork: DispatchWorkItem?
+
+    static func show(title: String, subtitle: String, activated: Bool) {
+        dismissWork?.cancel()
+        activePanel?.orderOut(nil)
+        activePanel = nil
+
+        let w: CGFloat = 320
+        let h: CGFloat = 62
+        let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let frame = NSRect(x: vf.maxX - w - 16, y: vf.maxY - h - 16, width: w, height: h)
+
+        let panel = NSPanel(
+            contentRect: frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .statusBar
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let card = CardView(frame: NSRect(x: 0, y: 0, width: w, height: h))
+        let accent = activated
+            ? NSColor(srgbRed: 230/255, green: 90/255, blue: 1.0, alpha: 1.0)
+            : NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1.0)
+
+        let stripe = NSView(frame: NSRect(x: 0, y: 0, width: 5, height: h))
+        stripe.wantsLayer = true
+        stripe.layer?.backgroundColor = accent.cgColor
+        card.addSubview(stripe)
+
+        var textX: CGFloat = 16
+        if let icon = NSImage(named: "AppIcon") {
+            let iv = NSImageView(frame: NSRect(x: 14, y: 13, width: 36, height: 36))
+            iv.image = icon
+            card.addSubview(iv)
+            textX = 58
+        }
+
+        let tLbl = NSTextField(labelWithString: title)
+        tLbl.frame = NSRect(x: textX, y: 10, width: w - textX - 10, height: 20)
+        tLbl.font = .boldSystemFont(ofSize: 12.5)
+        tLbl.textColor = accent
+        tLbl.lineBreakMode = .byTruncatingTail
+        card.addSubview(tLbl)
+
+        let sLbl = NSTextField(labelWithString: subtitle)
+        sLbl.frame = NSRect(x: textX, y: 33, width: w - textX - 10, height: 18)
+        sLbl.font = .systemFont(ofSize: 11.5)
+        sLbl.textColor = NSColor(srgbRed: 220/255, green: 224/255, blue: 232/255, alpha: 1.0)
+        sLbl.lineBreakMode = .byTruncatingTail
+        card.addSubview(sLbl)
+
+        panel.contentView = card
+        panel.orderFrontRegardless()
+        activePanel = panel
+
+        let work = DispatchWorkItem {
+            panel.orderOut(nil)
+            if activePanel === panel { activePanel = nil }
+        }
+        dismissWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
+    }
+}
+
 // MARK: - Full Dark Hardware Control Center Window
 
 final class DashboardWindowController: NSWindowController, NSWindowDelegate {
@@ -751,9 +856,13 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
     private var stagedPollingRate = 250
     private var chkSyncMonitor: NSButton!
     private var chkGameBoost: NSButton!
+    private var chkNotifyBoostOn: NSButton!
+    private var chkNotifyBoostOff: NSButton!
     private var lblGameBoostStatus: NSTextField!
     private var stagedCustomGames = Set<String>()
+    private var stagedExcludedApps = Set<String>()
     private var customGamesModified = false
+    private var excludedAppsModified = false
 
     private var sldActiveDpi: NSSlider!
     private var txtActiveDpi: NSTextField!
@@ -787,7 +896,7 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
     init(app: AppDelegate) {
         self.app = app
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 880, height: 686),
+            contentRect: NSRect(x: 0, y: 0, width: 880, height: 708),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -800,7 +909,7 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: win)
         win.delegate = self
 
-        let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 880, height: 686))
+        let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 880, height: 708))
         win.contentView = root
         buildUi(in: root)
         refreshFromContext(forceReload: true)
@@ -872,14 +981,14 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         batteryBar = BatteryBarView(frame: NSRect(x: 16, y: 74, width: fullW - 32, height: 12))
         cardHero.addSubview(batteryBar)
 
-        // 2A. TOP-LEFT CARD: POLLING RATE & GAME BOOST (x=16, y=128, w=418, h=204)
-        let cardPoll = CardView(frame: NSRect(x: leftX, y: 128, width: halfW, height: 204))
+        // 2A. TOP-LEFT CARD: POLLING RATE & GAME BOOST (x=16, y=128, w=418, h=226)
+        let cardPoll = CardView(frame: NSRect(x: leftX, y: 128, width: halfW, height: 226))
         root.addSubview(cardPoll)
 
         cardPoll.addSubview(makeLabel("POLLING RATE & GAME BOOST", frame: NSRect(x: 16, y: 12, width: 386, height: 18), font: .boldSystemFont(ofSize: 11), color: Self.razerGreen))
 
         for (i, rate) in pollRateValues.enumerated() {
-            let b = makeButton("\(rate) Hz", frame: NSRect(x: 16 + CGFloat(i) * 98, y: 38, width: 92, height: 34), action: #selector(onPollRateClicked(_:)))
+            let b = makeButton("\(rate) Hz", frame: NSRect(x: 16 + CGFloat(i) * 98, y: 36, width: 92, height: 32), action: #selector(onPollRateClicked(_:)))
             b.tag = rate
             cardPoll.addSubview(b)
             btnPollRates.append(b)
@@ -889,55 +998,67 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         let syncHz = MacSystemHelper.closestSupportedPollingRate(forDisplayHz: dispHz)
 
         chkSyncMonitor = NSButton(checkboxWithTitle: "Sync Desktop Rate with Display (\(dispHz) Hz → \(syncHz) Hz)", target: self, action: #selector(onSyncMonitorChanged))
-        chkSyncMonitor.frame = NSRect(x: 16, y: 84, width: 386, height: 22)
+        chkSyncMonitor.frame = NSRect(x: 16, y: 78, width: 386, height: 20)
         cardPoll.addSubview(chkSyncMonitor)
 
-        chkGameBoost = NSButton(checkboxWithTitle: "Auto-Boost to 1000 Hz in Games (0% Idle CPU)", target: self, action: #selector(onControlEdited))
-        chkGameBoost.frame = NSRect(x: 16, y: 110, width: 386, height: 22)
+        chkGameBoost = NSButton(checkboxWithTitle: "Auto-Boost to 1000 Hz in Games (Desktop Apps Excluded)", target: self, action: #selector(onControlEdited))
+        chkGameBoost.frame = NSRect(x: 16, y: 103, width: 386, height: 20)
         cardPoll.addSubview(chkGameBoost)
 
-        lblGameBoostStatus = makeLabel("Game Boost: Standby", frame: NSRect(x: 16, y: 138, width: 386, height: 18), font: .boldSystemFont(ofSize: 11), color: Self.razerGreen)
+        chkNotifyBoostOn = NSButton(checkboxWithTitle: "Notify When Activated", target: self, action: #selector(onControlEdited))
+        chkNotifyBoostOn.frame = NSRect(x: 16, y: 128, width: 185, height: 20)
+        cardPoll.addSubview(chkNotifyBoostOn)
+
+        chkNotifyBoostOff = NSButton(checkboxWithTitle: "Notify When Disabled", target: self, action: #selector(onControlEdited))
+        chkNotifyBoostOff.frame = NSRect(x: 214, y: 128, width: 185, height: 20)
+        cardPoll.addSubview(chkNotifyBoostOff)
+
+        lblGameBoostStatus = makeLabel("Game Boost: Standby", frame: NSRect(x: 16, y: 156, width: 386, height: 18), font: .boldSystemFont(ofSize: 11), color: Self.razerGreen)
         cardPoll.addSubview(lblGameBoostStatus)
 
-        let btnAddGame = makeButton("+ Add Game .app", frame: NSRect(x: 16, y: 164, width: 188, height: 26), action: #selector(onAddGameClicked))
+        let btnAddGame = makeButton("+ Add Game", frame: NSRect(x: 16, y: 184, width: 124, height: 28), action: #selector(onAddGameClicked))
         btnAddGame.font = .systemFont(ofSize: 11)
         cardPoll.addSubview(btnAddGame)
 
-        let btnClearGames = makeButton("Clear Custom List", frame: NSRect(x: 214, y: 164, width: 188, height: 26), action: #selector(onClearGamesClicked))
+        let btnExcludeApp = makeButton("Exclude App", frame: NSRect(x: 147, y: 184, width: 124, height: 28), action: #selector(onExcludeAppClicked))
+        btnExcludeApp.font = .systemFont(ofSize: 11)
+        cardPoll.addSubview(btnExcludeApp)
+
+        let btnClearGames = makeButton("Reset Lists", frame: NSRect(x: 278, y: 184, width: 124, height: 28), action: #selector(onClearGamesClicked))
         btnClearGames.font = .systemFont(ofSize: 11)
         cardPoll.addSubview(btnClearGames)
 
-        // 2B. TOP-RIGHT CARD: DPI SENSITIVITY & 5 STAGES (x=446, y=128, w=418, h=204)
-        let cardDpi = CardView(frame: NSRect(x: rightX, y: 128, width: halfW, height: 204))
+        // 2B. TOP-RIGHT CARD: DPI SENSITIVITY & 5 STAGES (x=446, y=128, w=418, h=226)
+        let cardDpi = CardView(frame: NSRect(x: rightX, y: 128, width: halfW, height: 226))
         root.addSubview(cardDpi)
 
         cardDpi.addSubview(makeLabel("DPI SENSITIVITY & ONBOARD STAGES", frame: NSRect(x: 16, y: 12, width: 386, height: 18), font: .boldSystemFont(ofSize: 11), color: Self.razerGreen))
-        cardDpi.addSubview(makeLabel("Active Sensitivity (100 – 30,000 DPI):", frame: NSRect(x: 16, y: 40, width: 280, height: 20), font: .systemFont(ofSize: 12), color: Self.textSecondary))
+        cardDpi.addSubview(makeLabel("Active Sensitivity (100 – 30,000 DPI):", frame: NSRect(x: 16, y: 42, width: 280, height: 20), font: .systemFont(ofSize: 12), color: Self.textSecondary))
 
         txtActiveDpi = NSTextField(string: "1600")
-        txtActiveDpi.frame = NSRect(x: 312, y: 37, width: 90, height: 24)
+        txtActiveDpi.frame = NSRect(x: 312, y: 39, width: 90, height: 24)
         txtActiveDpi.alignment = .center
         txtActiveDpi.target = self
         txtActiveDpi.action = #selector(onDpiTextChanged)
         cardDpi.addSubview(txtActiveDpi)
 
         sldActiveDpi = NSSlider(value: 1600, minValue: 100, maxValue: 30000, target: self, action: #selector(onDpiSliderChanged))
-        sldActiveDpi.frame = NSRect(x: 16, y: 70, width: 386, height: 24)
+        sldActiveDpi.frame = NSRect(x: 16, y: 76, width: 386, height: 24)
         cardDpi.addSubview(sldActiveDpi)
 
-        cardDpi.addSubview(makeLabel("Onboard Hardware Stages (click stage to activate):", frame: NSRect(x: 16, y: 102, width: 386, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textSecondary))
+        cardDpi.addSubview(makeLabel("Onboard Hardware Stages (click stage to activate):", frame: NSRect(x: 16, y: 114, width: 386, height: 18), font: .systemFont(ofSize: 11.5), color: Self.textSecondary))
 
         let defStages = [400, 800, 1600, 3200, 6400]
         for i in 0..<5 {
             let stgX = 16 + CGFloat(i) * 78
-            let stgBtn = makeButton("Stage \(i + 1)", frame: NSRect(x: stgX, y: 126, width: 74, height: 26), action: #selector(onStageButtonClicked(_:)))
+            let stgBtn = makeButton("Stage \(i + 1)", frame: NSRect(x: stgX, y: 140, width: 74, height: 28), action: #selector(onStageButtonClicked(_:)))
             stgBtn.tag = i
             stgBtn.font = .boldSystemFont(ofSize: 10.5)
             cardDpi.addSubview(stgBtn)
             btnStages.append(stgBtn)
 
             let tf = NSTextField(string: "\(defStages[i])")
-            tf.frame = NSRect(x: stgX, y: 158, width: 74, height: 24)
+            tf.frame = NSRect(x: stgX, y: 176, width: 74, height: 24)
             tf.alignment = .center
             tf.target = self
             tf.action = #selector(onStageTextChanged)
@@ -946,8 +1067,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         }
         updateStageHighlights()
 
-        // 3. MIDDLE FULL-WIDTH CARD: 2-COLUMN BUTTON REMAPPING (x=16, y=344, w=848, h=106)
-        let cardBtn = CardView(frame: NSRect(x: leftX, y: 344, width: fullW, height: 106))
+        // 3. MIDDLE FULL-WIDTH CARD: 2-COLUMN BUTTON REMAPPING (x=16, y=366, w=848, h=106)
+        let cardBtn = CardView(frame: NSRect(x: leftX, y: 366, width: fullW, height: 106))
         root.addSubview(cardBtn)
 
         cardBtn.addSubview(makeLabel("ONBOARD HARDWARE BUTTON REMAPPING (STORED IN MOUSE FLASH)", frame: NSRect(x: 16, y: 12, width: 600, height: 18), font: .boldSystemFont(ofSize: 11), color: Self.razerGreen))
@@ -974,8 +1095,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         popTiltMode.action = #selector(onControlEdited)
         cardBtn.addSubview(popTiltMode)
 
-        // 4A. BOTTOM-LEFT CARD: CHROMA UNDERGLOW LIGHTING (x=16, y=462, w=418, h=158)
-        let cardChroma = CardView(frame: NSRect(x: leftX, y: 462, width: halfW, height: 158))
+        // 4A. BOTTOM-LEFT CARD: CHROMA UNDERGLOW LIGHTING (x=16, y=484, w=418, h=158)
+        let cardChroma = CardView(frame: NSRect(x: leftX, y: 484, width: halfW, height: 158))
         root.addSubview(cardChroma)
 
         cardChroma.addSubview(makeLabel("CHROMA UNDERGLOW LIGHTING", frame: NSRect(x: 16, y: 12, width: 386, height: 18), font: .boldSystemFont(ofSize: 11), color: Self.razerGreen))
@@ -1005,8 +1126,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         chkLowBatRedRgb.frame = NSRect(x: 16, y: 118, width: 386, height: 22)
         cardChroma.addSubview(chkLowBatRedRgb)
 
-        // 4B. BOTTOM-RIGHT CARD: POWER SAVING & MENU BAR (x=446, y=462, w=418, h=158)
-        let cardPower = CardView(frame: NSRect(x: rightX, y: 462, width: halfW, height: 158))
+        // 4B. BOTTOM-RIGHT CARD: POWER SAVING & MENU BAR (x=446, y=484, w=418, h=158)
+        let cardPower = CardView(frame: NSRect(x: rightX, y: 484, width: halfW, height: 158))
         root.addSubview(cardPower)
 
         cardPower.addSubview(makeLabel("POWER SAVING & MENU BAR", frame: NSRect(x: 16, y: 12, width: 386, height: 18), font: .boldSystemFont(ofSize: 11), color: Self.razerGreen))
@@ -1040,8 +1161,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         chkStartMinimized.frame = NSRect(x: 196, y: 118, width: 210, height: 22)
         cardPower.addSubview(chkStartMinimized)
 
-        // 5. BOTTOM ACTION BAR (y=634, h=36)
-        let barY: CGFloat = 634
+        // 5. BOTTOM ACTION BAR (y=656, h=36)
+        let barY: CGFloat = 656
         let btnRefresh = makeButton("Refresh", frame: NSRect(x: leftX, y: barY, width: 104, height: 36), action: #selector(onRefreshClicked))
         root.addSubview(btnRefresh)
 
@@ -1171,17 +1292,39 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         if panel.runModal() == .OK, let url = panel.url {
             let gameName = url.deletingPathExtension().lastPathComponent
             if !gameName.isEmpty {
+                stagedExcludedApps.remove(gameName)
                 stagedCustomGames.insert(gameName)
                 customGamesModified = true
-                markPending("Added '\(gameName)' — click Apply Changes to save")
+                excludedAppsModified = true
+                markPending("Added '\(gameName)' to games — click Apply Changes")
+            }
+        }
+    }
+
+    @objc private func onExcludeAppClicked() {
+        let panel = NSOpenPanel()
+        panel.title = "Select a Desktop App (.app) to Never Trigger Game Boost"
+        panel.allowedContentTypes = [.applicationBundle, .unixExecutable]
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        if panel.runModal() == .OK, let url = panel.url {
+            let appName = url.deletingPathExtension().lastPathComponent
+            if !appName.isEmpty {
+                stagedCustomGames.remove(appName)
+                stagedExcludedApps.insert(appName)
+                customGamesModified = true
+                excludedAppsModified = true
+                markPending("Excluded '\(appName)' — click Apply Changes")
             }
         }
     }
 
     @objc private func onClearGamesClicked() {
         stagedCustomGames.removeAll()
+        stagedExcludedApps.removeAll()
         customGamesModified = true
-        markPending("Cleared custom game list — click Apply Changes to save")
+        excludedAppsModified = true
+        markPending("Reset custom game & excluded app lists — click Apply Changes")
     }
 
     @objc private func onRefreshClicked() {
@@ -1196,10 +1339,14 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         stagedPollingRate = 250
         chkSyncMonitor.state = .off
         chkGameBoost.state = .on
+        chkNotifyBoostOn.state = .on
+        chkNotifyBoostOff.state = .on
         updatePollHighlights()
 
         stagedCustomGames.removeAll()
+        stagedExcludedApps.removeAll()
         customGamesModified = true
+        excludedAppsModified = true
 
         let def = [400, 800, 1600, 3200, 6400]
         for i in 0..<5 {
@@ -1243,6 +1390,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         let prev = app.currentStatus
         let syncMon = (chkSyncMonitor.state == .on)
         let boost = (chkGameBoost.state == .on)
+        let notifyOn = (chkNotifyBoostOn.state == .on)
+        let notifyOff = (chkNotifyBoostOff.state == .on)
         let pollRate = stagedPollingRate
         let doStages = stagesEdited
         let doDpi = activeDpiEdited
@@ -1271,12 +1420,18 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         let refSec = secsArr[max(0, popRefreshInterval.indexOfSelectedItem)]
         let gamesMod = customGamesModified
         let gamesCopy = stagedCustomGames
+        let exclMod = excludedAppsModified
+        let exclCopy = stagedExcludedApps
 
         DispatchQueue.global(qos: .userInitiated).async {
             if gamesMod {
                 DispatchQueue.main.sync { self.app.setCustomGames(gamesCopy) }
             }
+            if exclMod {
+                DispatchQueue.main.sync { self.app.setExcludedApps(exclCopy) }
+            }
             DispatchQueue.main.sync {
+                self.app.setGameBoostNotifications(notifyOn: notifyOn, notifyOff: notifyOff)
                 self.app.setGameBoost(boost, refresh: false)
                 self.app.setSyncWithDisplay(syncMon, refresh: false)
                 if !syncMon {
@@ -1326,6 +1481,7 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
                 self.stagesEdited = false
                 self.chromaEdited = false
                 self.customGamesModified = false
+                self.excludedAppsModified = false
 
                 self.app.applyPolledStatus(fresh)
                 self.refreshFromContext(forceReload: true)
@@ -1394,10 +1550,13 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
 
         hasPendingChanges = false
         stagedCustomGames = app.customGames
+        stagedExcludedApps = app.excludedApps
         chkAutoStart.state = LaunchAtLoginManager.isEnabled ? .on : .off
         chkStartMinimized.state = app.startMinimized ? .on : .off
         chkSyncMonitor.state = app.syncWithDisplay ? .on : .off
         chkGameBoost.state = app.autoGameBoostEnabled ? .on : .off
+        chkNotifyBoostOn.state = app.notifyGameBoostOn ? .on : .off
+        chkNotifyBoostOff.state = app.notifyGameBoostOff ? .on : .off
 
         popChromaEffect.selectItem(at: max(0, min(4, app.preferredChromaEffect)))
         colorWell.color = app.preferredChromaColor
@@ -1471,6 +1630,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var refreshMenuItems: [Int: NSMenuItem] = [:]
     private var syncDisplayMenuItem: NSMenuItem!
     private var gameBoostMenuItem: NSMenuItem!
+    private var notifyBoostOnMenuItem: NSMenuItem!
+    private var notifyBoostOffMenuItem: NSMenuItem!
     private var autoStartMenuItem: NSMenuItem!
     private var startMinMenuItem: NSMenuItem!
 
@@ -1482,6 +1643,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var desktopPollingRate: Int = 250
     private(set) var refreshSeconds: Int = 30
     private(set) var autoGameBoostEnabled: Bool = true
+    private(set) var notifyGameBoostOn: Bool = true
+    private(set) var notifyGameBoostOff: Bool = true
     private(set) var syncWithDisplay: Bool = false
     private(set) var startMinimized: Bool = true
     private(set) var preferredChromaEffect: Int = 1
@@ -1490,6 +1653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var lowBatRedRgbEnabled: Bool = true
     private(set) var lastChargedTime: String = ""
     private(set) var customGames: Set<String> = []
+    private(set) var excludedApps: Set<String> = []
     private(set) var isGameBoostActive: Bool = false
     private(set) var activeGameName: String?
 
@@ -1557,6 +1721,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let rs = d.integer(forKey: "RefreshSeconds")
         if rs >= 5 { refreshSeconds = rs }
         if d.object(forKey: "AutoGameBoost") != nil { autoGameBoostEnabled = d.bool(forKey: "AutoGameBoost") }
+        if d.object(forKey: "NotifyGameBoostOn") != nil { notifyGameBoostOn = d.bool(forKey: "NotifyGameBoostOn") }
+        if d.object(forKey: "NotifyGameBoostOff") != nil { notifyGameBoostOff = d.bool(forKey: "NotifyGameBoostOff") }
         if d.object(forKey: "SyncDisplayRefresh") != nil { syncWithDisplay = d.bool(forKey: "SyncDisplayRefresh") }
         if d.object(forKey: "StartMinimized") != nil { startMinimized = d.bool(forKey: "StartMinimized") }
         if d.object(forKey: "ChromaEffect") != nil { preferredChromaEffect = d.integer(forKey: "ChromaEffect") }
@@ -1571,6 +1737,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let arr = d.stringArray(forKey: "CustomGames") {
             customGames = Set(arr)
         }
+        if let exArr = d.stringArray(forKey: "ExcludedApps") {
+            excludedApps = Set(exArr)
+        }
     }
 
     private func savePreferences() {
@@ -1578,6 +1747,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         d.set(desktopPollingRate, forKey: "PreferredPollingRate")
         d.set(refreshSeconds, forKey: "RefreshSeconds")
         d.set(autoGameBoostEnabled, forKey: "AutoGameBoost")
+        d.set(notifyGameBoostOn, forKey: "NotifyGameBoostOn")
+        d.set(notifyGameBoostOff, forKey: "NotifyGameBoostOff")
         d.set(syncWithDisplay, forKey: "SyncDisplayRefresh")
         d.set(startMinimized, forKey: "StartMinimized")
         d.set(preferredChromaEffect, forKey: "ChromaEffect")
@@ -1591,6 +1762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             d.set(lastChargedTime, forKey: "LastChargedTime")
         }
         d.set(Array(customGames), forKey: "CustomGames")
+        d.set(Array(excludedApps), forKey: "ExcludedApps")
     }
 
     private func scheduleTimer() {
@@ -1647,6 +1819,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         gameBoostMenuItem = NSMenuItem(title: "Auto-Maximize to 1000 Hz When Any Game Launches", action: #selector(toggleGameBoost), keyEquivalent: "")
         gameBoostMenuItem.target = self
         gameMenu.addItem(gameBoostMenuItem)
+
+        notifyBoostOnMenuItem = NSMenuItem(title: "Notify When Game Boost Activates", action: #selector(toggleNotifyBoostOn), keyEquivalent: "")
+        notifyBoostOnMenuItem.target = self
+        notifyBoostOnMenuItem.state = notifyGameBoostOn ? .on : .off
+        gameMenu.addItem(notifyBoostOnMenuItem)
+
+        notifyBoostOffMenuItem = NSMenuItem(title: "Notify When Game Boost Disables", action: #selector(toggleNotifyBoostOff), keyEquivalent: "")
+        notifyBoostOffMenuItem.target = self
+        notifyBoostOffMenuItem.state = notifyGameBoostOff ? .on : .off
+        gameMenu.addItem(notifyBoostOffMenuItem)
+
         let gameRoot = NSMenuItem(title: "Gaming Activity Boost (Auto 1000 Hz)", action: nil, keyEquivalent: "")
         menu.setSubmenu(gameMenu, for: gameRoot)
         menu.addItem(gameRoot)
@@ -1814,6 +1997,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func showGameBoostToast(activated: Bool, gameName: String?) {
+        if activated && !notifyGameBoostOn { return }
+        if !activated && !notifyGameBoostOff { return }
+        if activated {
+            GameBoostToastBanner.show(title: "Game Boost ON • 1000 Hz", subtitle: "Active game: \(gameName ?? "Game")", activated: true)
+        } else {
+            GameBoostToastBanner.show(title: "Game Boost OFF • \(desktopPollingRate) Hz", subtitle: "Restored desktop polling rate", activated: false)
+        }
+    }
+
     private func evaluateGameAndDisplay(app: NSRunningApplication?, checkDisplay: Bool) {
         if checkDisplay && syncWithDisplay && !isGameBoostActive {
             let dispHz = MacSystemHelper.primaryDisplayRefreshRate()
@@ -1829,15 +2022,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 isGameBoostActive = false
                 activeGameName = nil
                 applyPollingRateAsync(desktopPollingRate)
+                showGameBoostToast(activated: false, gameName: nil)
             }
             return
         }
 
-        if let detected = MacGameDetector.detectActiveGame(app: app, customGames: customGames) {
+        if let detected = MacGameDetector.detectActiveGame(app: app, customGames: customGames, excludedApps: excludedApps) {
             if !isGameBoostActive {
                 isGameBoostActive = true
                 activeGameName = detected
                 applyPollingRateAsync(1000)
+                showGameBoostToast(activated: true, gameName: detected)
             } else {
                 activeGameName = detected
                 gameStateItem.title = "Game Boost: ACTIVE (1000 Hz - \(detected))"
@@ -1846,6 +2041,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isGameBoostActive = false
             activeGameName = nil
             applyPollingRateAsync(desktopPollingRate)
+            showGameBoostToast(activated: false, gameName: nil)
         }
     }
 
@@ -1853,6 +2049,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         customGames = games
         savePreferences()
         evaluateGameAndDisplay(app: NSWorkspace.shared.frontmostApplication, checkDisplay: false)
+    }
+
+    func setExcludedApps(_ apps: Set<String>) {
+        excludedApps = apps
+        savePreferences()
+        evaluateGameAndDisplay(app: NSWorkspace.shared.frontmostApplication, checkDisplay: false)
+    }
+
+    func setGameBoostNotifications(notifyOn: Bool, notifyOff: Bool) {
+        notifyGameBoostOn = notifyOn
+        notifyGameBoostOff = notifyOff
+        notifyBoostOnMenuItem?.state = notifyOn ? .on : .off
+        notifyBoostOffMenuItem?.state = notifyOff ? .on : .off
+        savePreferences()
     }
 
     func setDesktopPollingRate(_ hz: Int, refresh: Bool = true) {
@@ -1932,6 +2142,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleSyncDisplay() { setSyncWithDisplay(!syncWithDisplay) }
     @objc private func toggleGameBoost() { setGameBoost(!autoGameBoostEnabled) }
+    @objc private func toggleNotifyBoostOn() { setGameBoostNotifications(notifyOn: !notifyGameBoostOn, notifyOff: notifyGameBoostOff) }
+    @objc private func toggleNotifyBoostOff() { setGameBoostNotifications(notifyOn: notifyGameBoostOn, notifyOff: !notifyGameBoostOff) }
     @objc private func toggleAutoStart() { setAutoStart(!LaunchAtLoginManager.isEnabled) }
     @objc private func toggleStartMin() { setStartMinimized(!startMinimized) }
     @objc private func onMenuRefreshNow() { triggerAsyncBackgroundPoll() }

@@ -62,6 +62,8 @@ def load_config():
         "desktop_polling_rate": 250,
         "sync_display": False,
         "game_boost": True,
+        "notify_boost_on": True,
+        "notify_boost_off": True,
         "refresh_seconds": 30,
         "chroma_effect": 1,
         "chroma_color": "#44D62C",
@@ -69,6 +71,7 @@ def load_config():
         "low_bat_red_rgb": True,
         "last_charged_time": "",
         "custom_games": [],
+        "excluded_apps": [],
     }
     try:
         if os.path.exists(CONFIG_PATH):
@@ -109,16 +112,31 @@ def closest_supported_rate(display_hz):
     return 1000
 
 
-def detect_active_linux_game(custom_games):
+LINUX_EXCLUDED_PROCS = {
+    "eog", "loupe", "gwenview", "feh", "sxiv", "ristretto", "shotwell", "nomacs",
+    "gimp", "krita", "inkscape", "blender", "aseprite", "vlc", "mpv", "celluloid",
+    "totem", "jellyfinmediaplayer", "plex", "obs", "kdenlive", "linux-wallpaperengine",
+    "wallpaper32.exe", "wallpaper64.exe", "ui32.exe", "webwallpaper32.exe", "webwallpaper64.exe",
+    "steam", "steamwebhelper", "lutris", "heroic",
+}
+
+
+def detect_active_linux_game(custom_games, excluded_apps=()):
     try:
         win_id = subprocess.check_output(["xdotool", "getactivewindow"], stderr=subprocess.DEVNULL, text=True, timeout=0.6).strip()
         pid = subprocess.check_output(["xdotool", "getwindowpid", win_id], stderr=subprocess.DEVNULL, text=True, timeout=0.6).strip()
         exe = os.path.realpath(f"/proc/{pid}/exe")
         name = os.path.basename(exe)
+        lower_name = name.lower()
         lower_exe = exe.lower()
+        for ex in excluded_apps:
+            if ex.lower() == lower_name:
+                return None
         for cg in custom_games:
-            if cg.lower() == name.lower():
+            if cg.lower() == lower_name:
                 return name
+        if lower_name in LINUX_EXCLUDED_PROCS or "/wallpaper_engine/" in lower_exe or "/lossless scaling/" in lower_exe:
+            return None
         for marker in ("/steamapps/common/", "/heroic/", "/lutris/", "/games/", "wine-preloader", "wine64-preloader"):
             if marker in lower_exe:
                 return name
@@ -460,12 +478,12 @@ class RazerLinuxHid:
 
 def run_gui():
     import tkinter as tk
-    from tkinter import colorchooser, ttk
+    from tkinter import colorchooser, filedialog, ttk
 
     cfg = load_config()
     root = tk.Tk()
     root.title("Razer Pro Click V2 — Hardware Control Center (Linux)")
-    root.geometry("880x686")
+    root.geometry("880x708")
     root.configure(bg="#101216")
     root.resizable(False, False)
 
@@ -512,8 +530,8 @@ def run_gui():
     bat_bar_fg = tk.Frame(bat_bar_bg, bg="#44D62C")
     bat_bar_fg.place(x=0, y=0, width=0, height=12)
 
-    # 2A. TOP-LEFT CARD: POLLING RATE & GAME BOOST (x=16, y=128, w=418, h=204)
-    c_poll = make_card(16, 128, 418, 204)
+    # 2A. TOP-LEFT CARD: POLLING RATE & GAME BOOST (x=16, y=128, w=418, h=226)
+    c_poll = make_card(16, 128, 418, 226)
     tk.Label(c_poll, text="POLLING RATE & GAME BOOST", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
     poll_btns = {}
 
@@ -525,25 +543,55 @@ def run_gui():
 
     for i, hz in enumerate((125, 250, 500, 1000)):
         b = tk.Button(c_poll, text=f"{hz} Hz", command=lambda h=hz: select_poll(h), relief="flat", font=("Sans", 9, "bold"))
-        b.place(x=16 + i * 98, y=38, width=92, height=34)
+        b.place(x=16 + i * 98, y=36, width=92, height=32)
         poll_btns[hz] = b
 
     disp_hz = detect_display_refresh_hz()
     var_sync = tk.BooleanVar(value=cfg["sync_display"])
     var_boost = tk.BooleanVar(value=cfg["game_boost"])
-    tk.Checkbutton(c_poll, text=f"Sync Desktop Rate with Display ({disp_hz} Hz -> {closest_supported_rate(disp_hz)} Hz)", variable=var_sync, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=84)
-    tk.Checkbutton(c_poll, text="Auto-Boost to 1000 Hz in Games (0% Idle CPU)", variable=var_boost, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=112)
+    var_notify_on = tk.BooleanVar(value=cfg.get("notify_boost_on", True))
+    var_notify_off = tk.BooleanVar(value=cfg.get("notify_boost_off", True))
+    tk.Checkbutton(c_poll, text=f"Sync Desktop Rate with Display ({disp_hz} Hz -> {closest_supported_rate(disp_hz)} Hz)", variable=var_sync, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=78)
+    tk.Checkbutton(c_poll, text="Auto-Boost to 1000 Hz in Games (Desktop Apps Excluded)", variable=var_boost, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=103)
+    tk.Checkbutton(c_poll, text="Notify When Activated", variable=var_notify_on, fg="#969DAA", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=128)
+    tk.Checkbutton(c_poll, text="Notify When Disabled", variable=var_notify_off, fg="#969DAA", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=212, y=128)
     lbl_boost = tk.Label(c_poll, text="Game Boost: Standby", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold"), anchor="w")
-    lbl_boost.place(x=16, y=148, width=386, height=22)
+    lbl_boost.place(x=16, y=156, width=386, height=20)
 
-    # 2B. TOP-RIGHT CARD: DPI SENSITIVITY & 5 STAGES (x=446, y=128, w=418, h=204)
-    c_dpi = make_card(446, 128, 418, 204)
+    def add_custom_game():
+        p = filedialog.askopenfilename(title="Select Game Executable")
+        if p:
+            nm = os.path.basename(p)
+            if nm not in cfg["custom_games"]:
+                cfg["custom_games"].append(nm)
+            if nm in cfg["excluded_apps"]:
+                cfg["excluded_apps"].remove(nm)
+
+    def exclude_app():
+        p = filedialog.askopenfilename(title="Select Desktop App to Exclude from Game Boost")
+        if p:
+            nm = os.path.basename(p)
+            if nm not in cfg["excluded_apps"]:
+                cfg["excluded_apps"].append(nm)
+            if nm in cfg["custom_games"]:
+                cfg["custom_games"].remove(nm)
+
+    def reset_game_lists():
+        cfg["custom_games"] = []
+        cfg["excluded_apps"] = []
+
+    tk.Button(c_poll, text="+ Add Game", command=add_custom_game, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 8, "bold")).place(x=16, y=184, width=124, height=28)
+    tk.Button(c_poll, text="Exclude App", command=exclude_app, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 8, "bold")).place(x=147, y=184, width=124, height=28)
+    tk.Button(c_poll, text="Reset Lists", command=reset_game_lists, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 8, "bold")).place(x=278, y=184, width=124, height=28)
+
+    # 2B. TOP-RIGHT CARD: DPI SENSITIVITY & 5 STAGES (x=446, y=128, w=418, h=226)
+    c_dpi = make_card(446, 128, 418, 226)
     tk.Label(c_dpi, text="DPI SENSITIVITY & ONBOARD STAGES", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
-    tk.Label(c_dpi, text="Active Sensitivity (100 – 30,000 DPI):", fg="#969DAA", bg="#191C22").place(x=16, y=40)
+    tk.Label(c_dpi, text="Active Sensitivity (100 – 30,000 DPI):", fg="#969DAA", bg="#191C22").place(x=16, y=42)
     var_dpi = tk.IntVar(value=1600)
-    tk.Entry(c_dpi, textvariable=var_dpi, bg="#242830", fg="#F0F2F5", justify="center", relief="flat").place(x=312, y=38, width=90, height=26)
-    tk.Scale(c_dpi, from_=100, to=30000, resolution=50, orient="horizontal", variable=var_dpi, showvalue=False, bg="#191C22", fg="#F0F2F5", troughcolor="#242830", highlightthickness=0).place(x=16, y=72, width=386)
-    tk.Label(c_dpi, text="Onboard Hardware Stages (click stage to activate):", fg="#969DAA", bg="#191C22", font=("Sans", 9)).place(x=16, y=102)
+    tk.Entry(c_dpi, textvariable=var_dpi, bg="#242830", fg="#F0F2F5", justify="center", relief="flat").place(x=312, y=39, width=90, height=26)
+    tk.Scale(c_dpi, from_=100, to=30000, resolution=50, orient="horizontal", variable=var_dpi, showvalue=False, bg="#191C22", fg="#F0F2F5", troughcolor="#242830", highlightthickness=0).place(x=16, y=76, width=386)
+    tk.Label(c_dpi, text="Onboard Hardware Stages (click stage to activate):", fg="#969DAA", bg="#191C22", font=("Sans", 9)).place(x=16, y=114)
 
     stage_btns = []
     stage_vars = [tk.IntVar(value=v) for v in (400, 800, 1600, 3200, 6400)]
@@ -556,13 +604,13 @@ def run_gui():
 
     for i in range(5):
         sb = tk.Button(c_dpi, text=f"Stage {i + 1}", command=lambda k=i + 1: select_stage(k), relief="flat", font=("Sans", 8, "bold"))
-        sb.place(x=16 + i * 78, y=126, width=74, height=26)
+        sb.place(x=16 + i * 78, y=140, width=74, height=28)
         stage_btns.append(sb)
-        tk.Entry(c_dpi, textvariable=stage_vars[i], bg="#242830", fg="#F0F2F5", justify="center", relief="flat").place(x=16 + i * 78, y=158, width=74, height=26)
+        tk.Entry(c_dpi, textvariable=stage_vars[i], bg="#242830", fg="#F0F2F5", justify="center", relief="flat").place(x=16 + i * 78, y=176, width=74, height=28)
     select_stage(3)
 
-    # 3. MIDDLE FULL-WIDTH CARD: 2-COLUMN BUTTON REMAPPING (x=16, y=344, w=848, h=106)
-    c_btn = make_card(16, 344, 848, 106)
+    # 3. MIDDLE FULL-WIDTH CARD: 2-COLUMN BUTTON REMAPPING (x=16, y=366, w=848, h=106)
+    c_btn = make_card(16, 366, 848, 106)
     tk.Label(c_btn, text="ONBOARD HARDWARE BUTTON REMAPPING (STORED IN MOUSE FLASH)", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
     tk.Label(c_btn, text="Thumb Side Buttons (Buttons 4 & 5)", fg="#F0F2F5", bg="#191C22").place(x=16, y=38)
     var_thumb_rev = tk.BooleanVar(value=False)
@@ -578,8 +626,8 @@ def run_gui():
     cmb_tilt.current(0)
     cmb_tilt.place(x=440, y=62, width=392, height=28)
 
-    # 4A. BOTTOM-LEFT CARD: CHROMA UNDERGLOW LIGHTING (x=16, y=462, w=418, h=158)
-    c_rgb = make_card(16, 462, 418, 158)
+    # 4A. BOTTOM-LEFT CARD: CHROMA UNDERGLOW LIGHTING (x=16, y=484, w=418, h=158)
+    c_rgb = make_card(16, 484, 418, 158)
     tk.Label(c_rgb, text="CHROMA UNDERGLOW LIGHTING", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
     tk.Label(c_rgb, text="Effect:", fg="#969DAA", bg="#191C22").place(x=16, y=42)
     cmb_rgb = ttk.Combobox(c_rgb, values=["Off (Battery Saver)", "Spectrum Cycling", "Wave", "Static Color", "Breathing Color"], state="readonly")
@@ -604,8 +652,8 @@ def run_gui():
     var_low_red = tk.BooleanVar(value=cfg["low_bat_red_rgb"])
     tk.Checkbutton(c_rgb, text="Red RGB Alert When Below Low-Battery Threshold", variable=var_low_red, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=118)
 
-    # 4B. BOTTOM-RIGHT CARD: POWER SAVING & AUTOSTART (x=446, y=462, w=418, h=158)
-    c_pwr = make_card(446, 462, 418, 158)
+    # 4B. BOTTOM-RIGHT CARD: POWER SAVING & AUTOSTART (x=446, y=484, w=418, h=158)
+    c_pwr = make_card(446, 484, 418, 158)
     tk.Label(c_pwr, text="POWER SAVING & STARTUP", fg="#44D62C", bg="#191C22", font=("Sans", 9, "bold")).place(x=16, y=12)
     tk.Label(c_pwr, text="Idle Sleep:", fg="#969DAA", bg="#191C22").place(x=16, y=42)
     cmb_idle = ttk.Combobox(c_pwr, values=["1 min", "2 min", "3 min", "5 min", "10 min", "15 min"], state="readonly")
@@ -625,9 +673,9 @@ def run_gui():
     var_autostart = tk.BooleanVar(value=os.path.exists(AUTOSTART_DESKTOP))
     tk.Checkbutton(c_pwr, text="Start Automatically on Login (~/.config/autostart)", variable=var_autostart, fg="#F0F2F5", bg="#191C22", selectcolor="#242830", activebackground="#191C22").place(x=14, y=118)
 
-    # 5. BOTTOM ACTION BAR (y=634)
+    # 5. BOTTOM ACTION BAR (y=656)
     lbl_apply = tk.Label(root, text="Synced with mouse", fg="#969DAA", bg="#101216", anchor="w")
-    lbl_apply.place(x=132, y=640, width=465, height=24)
+    lbl_apply.place(x=132, y=662, width=465, height=24)
 
     def refresh_ui():
         st = RazerLinuxHid.get_status(state["status"])
@@ -662,6 +710,8 @@ def run_gui():
         cfg["desktop_polling_rate"] = rate
         cfg["sync_display"] = var_sync.get()
         cfg["game_boost"] = var_boost.get()
+        cfg["notify_boost_on"] = var_notify_on.get()
+        cfg["notify_boost_off"] = var_notify_off.get()
         cfg["chroma_effect"] = cmb_rgb.current()
         cfg["chroma_color"] = state["color"]
         cfg["chroma_brightness"] = var_bright.get()
@@ -696,6 +746,8 @@ def run_gui():
         select_poll(250)
         var_sync.set(False)
         var_boost.set(True)
+        var_notify_on.set(True)
+        var_notify_off.set(True)
         for i, v in enumerate((400, 800, 1600, 3200, 6400)):
             stage_vars[i].set(v)
         select_stage(3)
@@ -713,19 +765,35 @@ def run_gui():
         var_low_red.set(True)
         lbl_apply.configure(text="Defaults loaded — click Apply Changes to write to mouse", fg="#FFC332")
 
-    tk.Button(root, text="Refresh", command=refresh_ui, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 9, "bold")).place(x=16, y=634, width=104, height=36)
-    tk.Button(root, text="Defaults", command=load_defaults, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 9, "bold")).place(x=610, y=634, width=114, height=36)
-    tk.Button(root, text="Apply Changes", command=apply_all, bg="#44D62C", fg="#000000", font=("Sans", 9, "bold"), relief="flat").place(x=732, y=634, width=132, height=36)
+    tk.Button(root, text="Refresh", command=refresh_ui, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 9, "bold")).place(x=16, y=656, width=104, height=36)
+    tk.Button(root, text="Defaults", command=load_defaults, bg="#282D37", fg="#F0F2F5", relief="flat", font=("Sans", 9, "bold")).place(x=610, y=656, width=114, height=36)
+    tk.Button(root, text="Apply Changes", command=apply_all, bg="#44D62C", fg="#000000", font=("Sans", 9, "bold"), relief="flat").place(x=732, y=656, width=132, height=36)
+
+    def send_boost_notify(activated, game_name=""):
+        if activated and not cfg.get("notify_boost_on", True):
+            return
+        if not activated and not cfg.get("notify_boost_off", True):
+            return
+        title = "Game Boost ON • 1000 Hz" if activated else f"Game Boost OFF • {cfg['desktop_polling_rate']} Hz"
+        body = f"Active game: {game_name}" if activated else "Restored desktop polling rate"
+        try:
+            subprocess.Popen(["notify-send", "-t", "2500", title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
 
     def periodic_tick():
         if cfg["game_boost"]:
-            g = detect_active_linux_game(cfg["custom_games"])
+            g = detect_active_linux_game(cfg.get("custom_games", []), cfg.get("excluded_apps", []))
             if g and not state["boost_active"]:
                 state["boost_active"] = True
                 RazerLinuxHid.set_polling_rate(1000)
+                lbl_boost.configure(text=f"Game Boost: ACTIVE (1000 Hz — {g})", fg="#E65AFF")
+                send_boost_notify(True, g)
             elif not g and state["boost_active"]:
                 state["boost_active"] = False
                 RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"])
+                lbl_boost.configure(text=f"Game Boost: Standby ({cfg['desktop_polling_rate']} Hz -> 1000 Hz)", fg="#44D62C")
+                send_boost_notify(False)
         refresh_ui()
         root.after(max(5, int(cfg["refresh_seconds"])) * 1000, periodic_tick)
 
