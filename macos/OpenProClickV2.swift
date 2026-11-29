@@ -161,12 +161,8 @@ enum MacGameDetector {
             }
         }
 
-        // 2. Fullscreen window + game signal (hidden cursor or game path/engine)
+        // 2. Fullscreen window + game path/engine signal
         if isWindowFullscreen(pid: app.processIdentifier) {
-            if CGCursorIsVisible() == 0 {
-                return name.isEmpty ? exeName : name
-            }
-
             if let bundleUrl = app.bundleURL {
                 let lowerPath = bundleUrl.path.lowercased()
                 for marker in gamePathIndicators where lowerPath.contains(marker) {
