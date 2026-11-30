@@ -28,9 +28,6 @@ if [[ -d "${ICON_SRC_DIR}" ]] && command -v iconutil >/dev/null 2>&1; then
   cp "${ICON_SRC_DIR}/icon-1024.png" "${ICONSET_DIR}/icon_512x512@2x.png"
   iconutil -c icns "${ICONSET_DIR}" -o "${RES_DIR}/AppIcon.icns"
   rm -rf "${ICONSET_DIR}"
-  if [[ -f "${ICON_SRC_DIR}/bg-mouse.jpg" ]]; then
-    cp "${ICON_SRC_DIR}/bg-mouse.jpg" "${RES_DIR}/bg-mouse.jpg"
-  fi
 fi
 
 if [[ "${MODE}" == "arm64" ]]; then

@@ -27,7 +27,7 @@ Standalone, zero-bloatware Hardware Control Center & Battery Monitor for the **R
 ### 1. Windows (`x64` / `ARM64` — Zero Dependencies)
 Uses the built-in Windows `.NET Framework 4.x` C# compiler (`csc.exe` — preinstalled on Windows 10/11):
 ```powershell
-C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /win32icon:assets\icons\app.ico /resource:assets\icons\icon-256.png,OpenProClickV2.icon256.png /resource:assets\icons\titlebar.ico,OpenProClickV2.titlebar.ico /resource:assets\icons\bg-mouse.jpg,OpenProClickV2.bg.jpg /out:RazerProClickV2Tray.exe /r:System.dll,System.Drawing.dll,System.Windows.Forms.dll RazerProClickV2Tray.cs
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /target:winexe /optimize+ /win32icon:assets\icons\app.ico /resource:assets\icons\icon-256.png,OpenProClickV2.icon256.png /resource:assets\icons\titlebar.ico,OpenProClickV2.titlebar.ico /out:RazerProClickV2Tray.exe /r:System.dll,System.Drawing.dll,System.Windows.Forms.dll RazerProClickV2Tray.cs
 .\RazerProClickV2Tray.exe --gui
 ```
 

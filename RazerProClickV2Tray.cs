@@ -2126,43 +2126,6 @@ namespace RazerProClickTray
         private Icon formAppIcon = null;
         private Icon titlebarIcon = null;
         private Bitmap headerIconBmp = null;
-        private Bitmap bgCanvasBmp = null;
-
-        private class FrostedCardPanel : Panel
-        {
-            public Bitmap BackdropImage { get; set; }
-            public Pen BorderPen { get; set; }
-            public Color CardFillColor { get; set; }
-
-            public FrostedCardPanel()
-            {
-                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            }
-
-            protected override void OnPaintBackground(PaintEventArgs e)
-            {
-                if (BackdropImage != null)
-                {
-                    e.Graphics.DrawImage(BackdropImage, new Rectangle(0, 0, this.Width, this.Height), new Rectangle(this.Left, this.Top, this.Width, this.Height), GraphicsUnit.Pixel);
-                }
-                else
-                {
-                    base.OnPaintBackground(e);
-                }
-            }
-
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (GraphicsPath path = UiDrawHelper.CreateRoundedRectPath(0.5f, 0.5f, this.Width - 2f, this.Height - 2f, 8f))
-                using (SolidBrush br = new SolidBrush(CardFillColor))
-                {
-                    e.Graphics.FillPath(br, path);
-                    if (BorderPen != null)
-                        e.Graphics.DrawPath(BorderPen, path);
-                }
-            }
-        }
 
         private Label lblDeviceTitle;
         private Label lblConnectionBadge;
@@ -2238,11 +2201,6 @@ namespace RazerProClickTray
                 fontStage.Dispose();
                 penCardBorder.Dispose();
                 penDivider.Dispose();
-                if (bgCanvasBmp != null)
-                {
-                    bgCanvasBmp.Dispose();
-                    bgCanvasBmp = null;
-                }
                 if (headerIconBmp != null)
                 {
                     headerIconBmp.Dispose();
@@ -2276,52 +2234,6 @@ namespace RazerProClickTray
             }
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e)
-        {
-            if (bgCanvasBmp != null)
-            {
-                e.Graphics.DrawImageUnscaled(bgCanvasBmp, 0, 0);
-            }
-            else
-            {
-                base.OnPaintBackground(e);
-            }
-        }
-
-        private void LoadBackgroundCanvas()
-        {
-            try
-            {
-                Stream bgStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("OpenProClickV2.bg.jpg");
-                if (bgStream == null) return;
-                using (bgStream)
-                using (Image raw = Image.FromStream(bgStream))
-                {
-                    int w = 880, h = 708;
-                    Bitmap canvas = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-                    using (Graphics g = Graphics.FromImage(canvas))
-                    {
-                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.Clear(BgDark);
-
-                        float scale = Math.Max((float)w / raw.Width, (float)h / raw.Height);
-                        float dw = raw.Width * scale;
-                        float dh = raw.Height * scale;
-                        float dx = (w - dw) / 2f;
-                        float dy = (h - dh) / 2f;
-                        g.DrawImage(raw, dx, dy, dw, dh);
-
-                        using (SolidBrush scrim = new SolidBrush(Color.FromArgb(148, 14, 17, 22)))
-                        {
-                            g.FillRectangle(scrim, 0, 0, w, h);
-                        }
-                    }
-                    bgCanvasBmp = canvas;
-                }
-            }
-            catch { }
-        }
-
         private void InitializeDashboardUi()
         {
             this.Text = "Razer Pro Click V2 \u2014 Hardware Control Center";
@@ -2332,8 +2244,6 @@ namespace RazerProClickTray
             this.Font = fontRegular;
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
-            this.DoubleBuffered = true;
-            LoadBackgroundCanvas();
             try
             {
                 formAppIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -3046,7 +2956,6 @@ namespace RazerProClickTray
             int barY = 656;
 
             btnRefreshNow = CreateSecondaryButton("Refresh", leftX, barY, 104, 36);
-            btnRefreshNow.BackdropImage = bgCanvasBmp;
             btnRefreshNow.Click += (s, e) =>
             {
                 app.ForceRefreshStatusSync(true);
@@ -3061,7 +2970,6 @@ namespace RazerProClickTray
                 Location = new Point(leftX + 116, barY + 9),
                 Size = new Size(465, 20),
                 AutoEllipsis = true,
-                BackColor = Color.Transparent,
                 ForeColor = TextSecondary,
                 Font = fontSmall,
                 UseMnemonic = false
@@ -3069,7 +2977,6 @@ namespace RazerProClickTray
             this.Controls.Add(lblApplyStatus);
 
             btnDefaults = CreateSecondaryButton("Defaults", leftX + fullW - 254, barY, 114, 36);
-            btnDefaults.BackdropImage = bgCanvasBmp;
             btnDefaults.Font = fontBoldBtn;
             btnDefaults.Click += (s, e) => LoadDefaultsIntoForm();
             this.Controls.Add(btnDefaults);
@@ -3079,7 +2986,6 @@ namespace RazerProClickTray
                 Text = "Apply Changes",
                 Location = new Point(leftX + fullW - 132, barY),
                 Size = new Size(132, 36),
-                BackdropImage = bgCanvasBmp,
                 FillColor = RazerGreen,
                 BorderColor = RazerGreen,
                 ForeColor = Color.Black,
@@ -3309,14 +3215,22 @@ namespace RazerProClickTray
 
         private Panel CreateCard(int x, int y, int w, int h)
         {
-            FrostedCardPanel p = new FrostedCardPanel
+            Panel p = new Panel
             {
                 Location = new Point(x, y),
                 Size = new Size(w, h),
-                BackColor = Color.FromArgb(22, 25, 31),
-                BackdropImage = bgCanvasBmp,
-                BorderPen = penCardBorder,
-                CardFillColor = Color.FromArgb(218, 22, 25, 31)
+                BackColor = CardBg
+            };
+            p.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.Clear(BgDark);
+                using (GraphicsPath path = UiDrawHelper.CreateRoundedRectPath(0.5f, 0.5f, p.Width - 2f, p.Height - 2f, 8f))
+                using (SolidBrush br = new SolidBrush(CardBg))
+                {
+                    e.Graphics.FillPath(br, path);
+                    e.Graphics.DrawPath(penCardBorder, path);
+                }
             };
             return p;
         }

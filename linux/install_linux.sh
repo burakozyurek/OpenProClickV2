@@ -19,9 +19,6 @@ fi
 
 if [[ -n "${ICON_DIR}" ]]; then
   cp "${ICON_DIR}"/icon-*.png "${HOME}/.local/share/openproclickv2/icons/"
-  if [[ -f "${ICON_DIR}/bg-mouse.jpg" ]]; then
-    cp "${ICON_DIR}/bg-mouse.jpg" "${HOME}/.local/share/openproclickv2/icons/"
-  fi
   for sz in 16 32 64 128 256 512 1024; do
     if [[ -f "${ICON_DIR}/icon-${sz}.png" ]]; then
       mkdir -p "${HOME}/.local/share/icons/hicolor/${sz}x${sz}/apps"
