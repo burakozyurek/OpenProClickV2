@@ -478,8 +478,9 @@ def run_gui():
     root.configure(bg="#101216")
     root.resizable(False, False)
 
-    # Load multi-size window / taskbar icons (64, 32, 16)
+    # Load multi-size window / taskbar icons (64, 32, 16) and optional GUI background
     icon_refs = []
+    bg_photo_ref = None
     script_dir = os.path.dirname(os.path.abspath(__file__))
     for icon_dir in (
         os.path.join(script_dir, "..", "assets", "icons"),
@@ -493,9 +494,29 @@ def run_gui():
                     icon_refs.append(tk.PhotoImage(file=p))
                 except Exception:
                     pass
+        bg_p = os.path.join(icon_dir, "bg-mouse.jpg")
+        if bg_photo_ref is None and os.path.exists(bg_p):
+            try:
+                from PIL import Image, ImageEnhance, ImageTk
+                im = Image.open(bg_p).convert("RGB")
+                scale = max(880 / im.width, 708 / im.height)
+                nw, nh = int(im.width * scale), int(im.height * scale)
+                im = im.resize((nw, nh), Image.LANCZOS)
+                left = (nw - 880) // 2
+                top = (nh - 708) // 2
+                im = im.crop((left, top, left + 880, top + 708))
+                im = ImageEnhance.Brightness(im).enhance(0.42)
+                bg_photo_ref = ImageTk.PhotoImage(im)
+            except Exception:
+                bg_photo_ref = None
         if icon_refs:
             root.iconphoto(True, *icon_refs)
             break
+
+    if bg_photo_ref is not None:
+        bg_lbl = tk.Label(root, image=bg_photo_ref, borderwidth=0)
+        bg_lbl.place(x=0, y=0, width=880, height=708)
+        bg_lbl.image = bg_photo_ref
 
     state = {"status": None, "boost_active": False, "color": cfg["chroma_color"], "poll": cfg["desktop_polling_rate"], "stage": 3}
 

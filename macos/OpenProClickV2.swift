@@ -679,6 +679,29 @@ enum LaunchAtLoginManager {
 
 final class FlippedView: NSView {
     override var isFlipped: Bool { true }
+    private lazy var bgImage: NSImage? = {
+        if let url = Bundle.main.url(forResource: "bg-mouse", withExtension: "jpg") {
+            return NSImage(contentsOf: url)
+        }
+        return nil
+    }()
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(srgbRed: 16/255, green: 18/255, blue: 22/255, alpha: 1.0).setFill()
+        bounds.fill()
+        if let img = bgImage {
+            let sz = img.size
+            if sz.width > 0 && sz.height > 0 {
+                let scale = max(bounds.width / sz.width, bounds.height / sz.height)
+                let dw = sz.width * scale
+                let dh = sz.height * scale
+                let dest = NSRect(x: (bounds.width - dw) / 2.0, y: (bounds.height - dh) / 2.0, width: dw, height: dh)
+                img.draw(in: dest, from: .zero, operation: .sourceOver, fraction: 0.40, respectFlipped: true, hints: nil)
+            }
+        }
+        NSColor(srgbRed: 14/255, green: 17/255, blue: 22/255, alpha: 0.30).setFill()
+        bounds.fill()
+    }
 }
 
 final class CardView: NSView {
@@ -687,7 +710,7 @@ final class CardView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(srgbRed: 28/255, green: 30/255, blue: 35/255, alpha: 1.0).cgColor
+        layer?.backgroundColor = NSColor(srgbRed: 22/255, green: 25/255, blue: 31/255, alpha: 0.86).cgColor
         layer?.borderColor = NSColor(srgbRed: 48/255, green: 52/255, blue: 60/255, alpha: 1.0).cgColor
         layer?.borderWidth = 1.0
         layer?.cornerRadius = 8.0
