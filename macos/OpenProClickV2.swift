@@ -393,8 +393,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
     private var stagedPollingRate = 250, selectedStageIndex = 2
     private var stagedCustomGames = Set<String>(), stagedExcludedApps = Set<String>()
 
-    private var lblDeviceTitle: NSTextField!, lblConnectionBadge: NSTextField!, lblBatteryBig: NSTextField!, lblBatterySub: NSTextField!, lblLastChargedCard: NSTextField!, lblGameBoostStatus: NSTextField!, lblBrightnessVal: NSTextField!, lblApplyStatus: NSTextField!
-    private var batteryBar: BatteryBarView!, sldActiveDpi: NSSlider!, txtActiveDpi: NSTextField!, sldBrightness: NSSlider!, colorWell: NSColorWell!, btnApply: NSButton!
+    private var lblDeviceTitle: NSTextField!, lblConnectionBadge: NSTextField!, lblBatteryBig: NSTextField!, lblBatterySub: NSTextField!, lblLastChargedCard: NSTextField!, lblGameModePill: NSTextField!, lblGameBoostStatus: NSTextField!, lblBrightnessVal: NSTextField!, lblApplyStatus: NSTextField!
+    private var batteryBar: BatteryBarView!, sldActiveDpi: NSSlider!, txtActiveDpi: NSTextField!, sldBrightness: NSSlider!, colorWell: NSColorWell!, btnManualGameMode: NSButton!, btnApply: NSButton!
     private var btnPollRates: [NSButton] = [], btnStages: [NSButton] = [], txtStages: [NSTextField] = []
     private var chkSyncMonitor: NSButton!, chkGameBoost: NSButton!, chkNotifyBoostOn: NSButton!, chkNotifyBoostOff: NSButton!, chkThumbReverse: NSButton!, chkTiltReverse: NSButton!, chkLowBatRedRgb: NSButton!, chkAutoStart: NSButton!, chkStartMinimized: NSButton!
     private var popThumbMode: NSPopUpButton!, popTiltMode: NSPopUpButton!, popIdleMinutes: NSPopUpButton!, popLowBatPct: NSPopUpButton!, popChromaEffect: NSPopUpButton!, popRefreshInterval: NSPopUpButton!
@@ -448,7 +448,10 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         if let appIcon = NSImage(named: "AppIcon") {
             let iv = NSImageView(frame: NSRect(x: 16, y: 12, width: 48, height: 48)); iv.image = appIcon; iv.imageScaling = .scaleProportionallyUpOrDown; cardHero.addSubview(iv)
         }
-        lblDeviceTitle = addLbl(cardHero, "Razer Pro Click V2", 76, 11, 336, 26, .boldSystemFont(ofSize: 18), Self.razerGreen)
+        lblDeviceTitle = addLbl(cardHero, "Razer Pro Click V2", 76, 11, 236, 26, .boldSystemFont(ofSize: 18), Self.razerGreen)
+        lblGameModePill = addLbl(cardHero, "GAME MODE: OFF", 316, 14, 160, 20, .boldSystemFont(ofSize: 10.5), Self.textSecondary, .center)
+        lblGameModePill.wantsLayer = true; lblGameModePill.drawsBackground = true; lblGameModePill.backgroundColor = NSColor(srgbRed: 36/255, green: 40/255, blue: 48/255, alpha: 1)
+        lblGameModePill.layer?.cornerRadius = 5
         lblConnectionBadge = addLbl(cardHero, "2.4GHz Wireless  •  PID_00D1  •  FW v1.00", 76, 41, 336, 18, fSm, Self.textSecondary)
         lblBatterySub = addLbl(cardHero, "Reading telemetry...", 416, 14, 300, 18, fSm, Self.textPrimary, .right)
         lblLastChargedCard = addLbl(cardHero, "Last Charged: --", 416, 41, 300, 18, fSm, Self.textSecondary, .right)
@@ -465,7 +468,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         chkGameBoost = addCheck(cardPoll, "Auto-Boost to 1000 Hz in Games (Desktop Apps Excluded)", 16, 103, 386)
         chkNotifyBoostOn = addCheck(cardPoll, "Notify When Activated", 16, 128, 185)
         chkNotifyBoostOff = addCheck(cardPoll, "Notify When Disabled", 214, 128, 185)
-        lblGameBoostStatus = addLbl(cardPoll, "Game Boost: Standby", 16, 156, 386, 18, fSec, Self.razerGreen)
+        lblGameBoostStatus = addLbl(cardPoll, "Game Mode: Standby", 16, 156, 252, 18, fSec, Self.razerGreen)
+        btnManualGameMode = addBtn(cardPoll, "Manual: OFF", 278, 152, 124, 24, #selector(onManualGameModeClicked), font: .boldSystemFont(ofSize: 10.5))
         addBtn(cardPoll, "+ Add Game", 16, 184, 124, 28, #selector(onAddGameClicked), font: .systemFont(ofSize: 11))
         addBtn(cardPoll, "Exclude App", 147, 184, 124, 28, #selector(onExcludeAppClicked), font: .systemFont(ofSize: 11))
         addBtn(cardPoll, "Reset Lists", 278, 184, 124, 28, #selector(onClearGamesClicked), font: .systemFont(ofSize: 11))
@@ -586,6 +590,7 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         markPending(isExclude ? "Excluded '\(nm)' — click Apply Changes" : "Added '\(nm)' to games — click Apply Changes")
     }
 
+    @objc private func onManualGameModeClicked() { app.setManualGameBoost(!app.manualGameBoostEnabled); refreshFromContext(forceReload: false) }
     @objc private func onAddGameClicked() { pickApp(isExclude: false) }
     @objc private func onExcludeAppClicked() { pickApp(isExclude: true) }
     @objc private func onClearGamesClicked() { stagedCustomGames.removeAll(); stagedExcludedApps.removeAll(); customGamesModified = true; excludedAppsModified = true; markPending("Reset custom game & excluded app lists — click Apply Changes") }
@@ -654,10 +659,20 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
     func refreshFromContext(forceReload: Bool) {
         isPopulating = true; defer { isPopulating = false }
         let st = app.currentStatus
-        lblGameBoostStatus.stringValue = !app.autoGameBoostEnabled ? "Game Boost: Disabled"
-            : (app.isGameBoostActive && app.activeGameName != nil) ? "Game Boost: ACTIVE (1000 Hz — \(app.activeGameName!))"
-            : "Game Boost: Standby (\(app.desktopPollingRate) Hz Desktop → 1000 Hz In-Game)"
-        lblGameBoostStatus.textColor = !app.autoGameBoostEnabled ? Self.textSecondary : (app.isGameBoostActive ? Self.accentMagenta : Self.razerGreen)
+        let active = app.isGameBoostActive
+        lblGameModePill.stringValue = active ? (app.manualGameBoostEnabled ? "GAME MODE: MANUAL" : "GAME MODE: AUTO") : "GAME MODE: OFF"
+        lblGameModePill.textColor = active ? .black : Self.textSecondary
+        lblGameModePill.backgroundColor = active ? Self.accentMagenta : NSColor(srgbRed: 36/255, green: 40/255, blue: 48/255, alpha: 1)
+        btnManualGameMode.title = app.manualGameBoostEnabled ? "Manual: ON" : "Manual: OFF"
+        btnManualGameMode.layer?.backgroundColor = app.manualGameBoostEnabled ? Self.accentMagenta.cgColor : Self.ctrlBg
+        btnManualGameMode.layer?.borderColor = app.manualGameBoostEnabled ? Self.accentMagenta.cgColor : Self.ctrlBorder
+        btnManualGameMode.contentTintColor = app.manualGameBoostEnabled ? .black : Self.textPrimary
+
+        lblGameBoostStatus.stringValue = app.manualGameBoostEnabled ? "Game Mode: ACTIVE (Manual 1000 Hz)"
+            : !app.autoGameBoostEnabled ? "Game Mode: Auto Off (Standby)"
+            : (active && app.activeGameName != nil) ? "Game Mode: ACTIVE (Auto — \(app.activeGameName!))"
+            : "Game Mode: Standby (\(app.desktopPollingRate) Hz → 1000 Hz)"
+        lblGameBoostStatus.textColor = active ? Self.accentMagenta : (app.autoGameBoostEnabled ? Self.razerGreen : Self.textSecondary)
         lblLastChargedCard.stringValue = "Last Charged: \(app.lastChargedTime.isEmpty ? "Not recorded yet" : app.lastChargedTime)"
 
         if let st = st {
@@ -709,12 +724,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var rateMenuItems: [Int: NSMenuItem] = [:], dpiMenuItems: [Int: NSMenuItem] = [:], idleMenuItems: [Int: NSMenuItem] = [:]
     private var lowBatMenuItems: [Int: NSMenuItem] = [:], thumbMenuItems: [Int: NSMenuItem] = [:], tiltMenuItems: [Int: NSMenuItem] = [:], refreshMenuItems: [Int: NSMenuItem] = [:]
-    private var syncDisplayMenuItem: NSMenuItem!, gameBoostMenuItem: NSMenuItem!, notifyBoostOnMenuItem: NSMenuItem!, notifyBoostOffMenuItem: NSMenuItem!, autoStartMenuItem: NSMenuItem!, startMinMenuItem: NSMenuItem!
+    private var syncDisplayMenuItem: NSMenuItem!, manualGameBoostMenuItem: NSMenuItem!, gameBoostMenuItem: NSMenuItem!, notifyBoostOnMenuItem: NSMenuItem!, notifyBoostOffMenuItem: NSMenuItem!, autoStartMenuItem: NSMenuItem!, startMinMenuItem: NSMenuItem!
 
     private(set) var currentStatus: RazerDeviceStatus?
     private var lastValidBattery = -1, lastChargedWriteDate: Date = .distantPast, isLowBatteryRgbActive = false
     private(set) var desktopPollingRate = 250, refreshSeconds = 30, preferredChromaEffect = 1, preferredChromaBrightness = 100
-    private(set) var autoGameBoostEnabled = true, notifyGameBoostOn = true, notifyGameBoostOff = true, syncWithDisplay = false, startMinimized = true, lowBatRedRgbEnabled = true, isGameBoostActive = false
+    private(set) var manualGameBoostEnabled = false, autoGameBoostEnabled = true, notifyGameBoostOn = true, notifyGameBoostOff = true, syncWithDisplay = false, startMinimized = true, lowBatRedRgbEnabled = true, isGameBoostActive = false
     private(set) var preferredChromaColor = NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1), lastChargedTime = "", activeGameName: String?
     private(set) var customGames: Set<String> = [], excludedApps: Set<String> = []
 
@@ -743,6 +758,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let d = UserDefaults.standard
         let pr = d.integer(forKey: "PreferredPollingRate"); if [125, 250, 500, 1000].contains(pr) { desktopPollingRate = pr }
         let rs = d.integer(forKey: "RefreshSeconds"); if rs >= 5 { refreshSeconds = rs }
+        if d.object(forKey: "ManualGameBoost") != nil { manualGameBoostEnabled = d.bool(forKey: "ManualGameBoost") }
         if d.object(forKey: "AutoGameBoost") != nil { autoGameBoostEnabled = d.bool(forKey: "AutoGameBoost") }
         if d.object(forKey: "NotifyGameBoostOn") != nil { notifyGameBoostOn = d.bool(forKey: "NotifyGameBoostOn") }
         if d.object(forKey: "NotifyGameBoostOff") != nil { notifyGameBoostOff = d.bool(forKey: "NotifyGameBoostOff") }
@@ -762,6 +778,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func savePreferences() {
         let d = UserDefaults.standard, c = preferredChromaColor.usingColorSpace(.sRGB) ?? preferredChromaColor
         d.set(desktopPollingRate, forKey: "PreferredPollingRate"); d.set(refreshSeconds, forKey: "RefreshSeconds")
+        d.set(manualGameBoostEnabled, forKey: "ManualGameBoost")
         d.set(autoGameBoostEnabled, forKey: "AutoGameBoost"); d.set(notifyGameBoostOn, forKey: "NotifyGameBoostOn"); d.set(notifyGameBoostOff, forKey: "NotifyGameBoostOff")
         d.set(syncWithDisplay, forKey: "SyncDisplayRefresh"); d.set(startMinimized, forKey: "StartMinimized")
         d.set(preferredChromaEffect, forKey: "ChromaEffect"); d.set(preferredChromaBrightness, forKey: "ChromaBrightness"); d.set(lowBatRedRgbEnabled, forKey: "LowBatRedRgb")
@@ -804,6 +821,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for hz in [125, 250, 500, 1000] { rateMenuItems[hz] = addItem(pollMenu, hz == 250 ? "250 Hz (4ms - Recommended)" : "\(hz) Hz (\(1000/hz)ms)", #selector(menuSetPoll(_:)), tag: hz) }
 
         let gameMenu = addSubmenu(menu, "Gaming Activity Boost (Auto 1000 Hz)")
+        manualGameBoostMenuItem = addItem(gameMenu, "Manual Game Mode (Force 1000 Hz)", #selector(toggleManualGameBoost), on: manualGameBoostEnabled)
         gameBoostMenuItem = addItem(gameMenu, "Auto-Maximize to 1000 Hz When Any Game Launches", #selector(toggleGameBoost))
         notifyBoostOnMenuItem = addItem(gameMenu, "Notify When Game Boost Activates", #selector(toggleNotifyBoostOn), on: notifyGameBoostOn)
         notifyBoostOffMenuItem = addItem(gameMenu, "Notify When Game Boost Disables", #selector(toggleNotifyBoostOff), on: notifyGameBoostOff)
@@ -870,6 +888,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let target = MacSystemHelper.closestSupportedPollingRate(forDisplayHz: MacSystemHelper.primaryDisplayRefreshRate())
             if target != desktopPollingRate { desktopPollingRate = target; applyPollingRateAsync(target) }
         }
+        if manualGameBoostEnabled {
+            if !isGameBoostActive { isGameBoostActive = true; activeGameName = "Manual"; applyPollingRateAsync(1000); showGameBoostToast(activated: true, gameName: "Manual Mode") }
+            else { activeGameName = "Manual"; gameStateItem.title = "Game Mode: ACTIVE (Manual 1000 Hz)" }
+            return
+        }
         if !autoGameBoostEnabled {
             if isGameBoostActive { isGameBoostActive = false; activeGameName = nil; applyPollingRateAsync(desktopPollingRate); showGameBoostToast(activated: false, gameName: nil) }
             return
@@ -887,6 +910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func setGameBoostNotifications(notifyOn: Bool, notifyOff: Bool) { notifyGameBoostOn = notifyOn; notifyGameBoostOff = notifyOff; notifyBoostOnMenuItem?.state = notifyOn ? .on : .off; notifyBoostOffMenuItem?.state = notifyOff ? .on : .off; savePreferences() }
     func setDesktopPollingRate(_ hz: Int, refresh: Bool = true) { syncWithDisplay = false; desktopPollingRate = hz; savePreferences(); if !isGameBoostActive { applyPollingRateAsync(hz) } else if refresh { applyPolledStatus(currentStatus) } }
     func setSyncWithDisplay(_ enabled: Bool, refresh: Bool = true) { syncWithDisplay = enabled; if enabled { desktopPollingRate = MacSystemHelper.closestSupportedPollingRate(forDisplayHz: MacSystemHelper.primaryDisplayRefreshRate()); savePreferences(); if !isGameBoostActive { applyPollingRateAsync(desktopPollingRate) } } else { savePreferences() }; if refresh { applyPolledStatus(currentStatus) } }
+    func setManualGameBoost(_ enabled: Bool) { manualGameBoostEnabled = enabled; manualGameBoostMenuItem?.state = enabled ? .on : .off; savePreferences(); evaluateGameAndDisplay(app: NSWorkspace.shared.frontmostApplication, checkDisplay: false); applyPolledStatus(currentStatus) }
     func setGameBoost(_ enabled: Bool, refresh: Bool = true) { autoGameBoostEnabled = enabled; savePreferences(); evaluateGameAndDisplay(app: NSWorkspace.shared.frontmostApplication, checkDisplay: false); if refresh { applyPolledStatus(currentStatus) } }
     func setPreferredChroma(effect: Int, color: NSColor, brightness: Int) { preferredChromaEffect = effect; preferredChromaColor = color; preferredChromaBrightness = max(0, min(100, brightness)); isLowBatteryRgbActive = false; savePreferences() }
     func setAutoStart(_ enabled: Bool) { LaunchAtLoginManager.setEnabled(enabled, startMinimized: startMinimized); autoStartMenuItem.state = LaunchAtLoginManager.isEnabled ? .on : .off }
@@ -908,6 +932,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleSyncDisplay() { setSyncWithDisplay(!syncWithDisplay) }
+    @objc private func toggleManualGameBoost() { setManualGameBoost(!manualGameBoostEnabled) }
     @objc private func toggleGameBoost() { setGameBoost(!autoGameBoostEnabled) }
     @objc private func toggleNotifyBoostOn() { setGameBoostNotifications(notifyOn: !notifyGameBoostOn, notifyOff: notifyGameBoostOff) }
     @objc private func toggleNotifyBoostOff() { setGameBoostNotifications(notifyOn: notifyGameBoostOn, notifyOff: !notifyGameBoostOff) }
@@ -924,11 +949,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applyPolledStatus(_ incoming: RazerDeviceStatus?) {
         let prevPid = currentStatus?.productId ?? 0
-        syncDisplayMenuItem.state = syncWithDisplay ? .on : .off; gameBoostMenuItem.state = autoGameBoostEnabled ? .on : .off
+        syncDisplayMenuItem.state = syncWithDisplay ? .on : .off; manualGameBoostMenuItem?.state = manualGameBoostEnabled ? .on : .off; gameBoostMenuItem.state = autoGameBoostEnabled ? .on : .off
         autoStartMenuItem.state = LaunchAtLoginManager.isEnabled ? .on : .off; startMinMenuItem.state = startMinimized ? .on : .off
-        gameStateItem.title = !autoGameBoostEnabled ? "Game Boost: Disabled"
-            : (isGameBoostActive && activeGameName != nil) ? "Game Boost: ACTIVE (1000 Hz - \(activeGameName!))"
-            : "Game Boost: Standby (Desktop \(desktopPollingRate) Hz -> Game 1000 Hz)"
+        gameStateItem.title = manualGameBoostEnabled ? "Game Mode: ACTIVE (Manual 1000 Hz)"
+            : !autoGameBoostEnabled ? "Game Mode: Auto Off (Standby)"
+            : (isGameBoostActive && activeGameName != nil) ? "Game Mode: ACTIVE (Auto - \(activeGameName!))"
+            : "Game Mode: Standby (Desktop \(desktopPollingRate) Hz -> Game 1000 Hz)"
 
         guard var dev = incoming else {
             currentStatus = nil

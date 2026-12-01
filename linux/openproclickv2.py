@@ -49,7 +49,7 @@ def _ioc(nr, size):
 
 def load_config():
     cfg = {
-        "desktop_polling_rate": 250, "sync_display": False, "game_boost": True,
+        "desktop_polling_rate": 250, "sync_display": False, "manual_game_boost": False, "game_boost": True,
         "notify_boost_on": True, "notify_boost_off": True, "refresh_seconds": 30,
         "chroma_effect": 1, "chroma_color": "#44D62C", "chroma_brightness": 100,
         "low_bat_red_rgb": True, "last_charged_time": "", "custom_games": [], "excluded_apps": [],
@@ -377,7 +377,8 @@ def run_gui():
 
     # 1. HERO HEADER
     hero = card(16, 14, 848, 102)
-    lbl_title = lbl(hero, "Razer Pro Click V2", 16, 10, 380, 28, "#44D62C", font=("Sans", 15, "bold"))
+    lbl_title = lbl(hero, "Razer Pro Click V2", 16, 10, 240, 28, "#44D62C", font=("Sans", 15, "bold"))
+    lbl_game_pill = lbl(hero, "GAME MODE: OFF", 264, 14, 150, 22, "#969DAA", bg="#242830", font=("Sans", 8, "bold"), anchor="center")
     lbl_conn = lbl(hero, "2.4GHz Wireless  •  FW v1.00", 16, 40, 380, 20)
     lbl_sub = lbl(hero, "Reading telemetry...", 410, 12, 306, 20, "#F0F2F5", anchor="e")
     lbl_charged = lbl(hero, "Last Charged: --", 410, 40, 306, 20, anchor="e")
@@ -408,7 +409,33 @@ def run_gui():
     chk(c_poll, "Auto-Boost to 1000 Hz in Games (Desktop Apps Excluded)", var_boost, 14, 103)
     chk(c_poll, "Notify When Activated", var_notify_on, 14, 128, "#969DAA")
     chk(c_poll, "Notify When Disabled", var_notify_off, 212, 128, "#969DAA")
-    lbl_boost = lbl(c_poll, "Game Boost: Standby", 16, 156, 386, 20, "#44D62C", font=("Sans", 9, "bold"))
+    lbl_boost = lbl(c_poll, "Game Mode: Standby", 16, 156, 250, 20, "#44D62C", font=("Sans", 9, "bold"))
+
+    def update_game_mode_ui(active, game_name=""):
+        manual = cfg.get("manual_game_boost", False)
+        lbl_game_pill.configure(text=("GAME MODE: MANUAL" if manual else "GAME MODE: AUTO") if active else "GAME MODE: OFF", bg="#E65AFF" if active else "#242830", fg="#000000" if active else "#969DAA")
+        btn_manual.configure(text="Manual: ON" if manual else "Manual: OFF", bg="#E65AFF" if manual else "#282D37", fg="#000000" if manual else "#F0F2F5")
+        if manual:
+            lbl_boost.configure(text="Game Mode: ACTIVE (Manual 1000 Hz)", fg="#E65AFF")
+        elif not cfg.get("game_boost", True):
+            lbl_boost.configure(text="Game Mode: Auto Off (Standby)", fg="#969DAA")
+        elif active:
+            lbl_boost.configure(text=f"Game Mode: ACTIVE (Auto — {game_name})", fg="#E65AFF")
+        else:
+            lbl_boost.configure(text=f"Game Mode: Standby ({cfg['desktop_polling_rate']} Hz -> 1000 Hz)", fg="#44D62C")
+
+    def toggle_manual_game_mode():
+        cfg["manual_game_boost"] = not cfg.get("manual_game_boost", False)
+        save_config(cfg)
+        if cfg["manual_game_boost"] and not state["boost_active"]:
+            state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000); send_boost_notify(True, "Manual Mode")
+        elif not cfg["manual_game_boost"] and state["boost_active"]:
+            g = detect_active_linux_game(cfg.get("custom_games", []), cfg.get("excluded_apps", [])) if cfg.get("game_boost", True) else None
+            if not g:
+                state["boost_active"] = False; RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"]); send_boost_notify(False)
+        update_game_mode_ui(state["boost_active"], "Manual" if cfg["manual_game_boost"] else "")
+
+    btn_manual = btn(c_poll, "Manual: OFF", toggle_manual_game_mode, 278, 152, 124, 24)
 
     def pick_exe(is_exclude):
         p = filedialog.askopenfilename(title="Select Desktop App to Exclude from Game Boost" if is_exclude else "Select Game Executable")
@@ -564,14 +591,21 @@ def run_gui():
             pass
 
     def periodic_tick():
-        if cfg["game_boost"]:
+        if cfg.get("manual_game_boost", False):
+            if not state["boost_active"]:
+                state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000); send_boost_notify(True, "Manual Mode")
+            update_game_mode_ui(True, "Manual")
+        elif cfg["game_boost"]:
             g = detect_active_linux_game(cfg.get("custom_games", []), cfg.get("excluded_apps", []))
             if g and not state["boost_active"]:
-                state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000)
-                lbl_boost.configure(text=f"Game Boost: ACTIVE (1000 Hz — {g})", fg="#E65AFF"); send_boost_notify(True, g)
+                state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000); send_boost_notify(True, g)
             elif not g and state["boost_active"]:
-                state["boost_active"] = False; RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"])
-                lbl_boost.configure(text=f"Game Boost: Standby ({cfg['desktop_polling_rate']} Hz -> 1000 Hz)", fg="#44D62C"); send_boost_notify(False)
+                state["boost_active"] = False; RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"]); send_boost_notify(False)
+            update_game_mode_ui(state["boost_active"], g or "")
+        else:
+            if state["boost_active"]:
+                state["boost_active"] = False; RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"]); send_boost_notify(False)
+            update_game_mode_ui(False)
         refresh_ui()
         root.after(max(5, int(cfg["refresh_seconds"])) * 1000, periodic_tick)
 

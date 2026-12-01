@@ -1076,7 +1076,7 @@ namespace RazerProClickTray
         private HashSet<string> stagedCustomGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private HashSet<string> stagedExcludedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        private Label lblDeviceTitle, lblConnectionBadge, lblBatteryBig, lblBatterySub, lblLastChargedCard, lblGameBoostStatus, lblChromaBrightnessVal, lblApplyStatus;
+        private Label lblDeviceTitle, lblConnectionBadge, lblBatteryBig, lblBatterySub, lblLastChargedCard, lblGameModePill, lblGameBoostStatus, lblChromaBrightnessVal, lblApplyStatus;
         private Panel pnlBatteryBar;
         private readonly DarkRoundButton[] btnPollRates = new DarkRoundButton[4], btnStages = new DarkRoundButton[5];
         private readonly DarkNumberBox[] numStages = new DarkNumberBox[5];
@@ -1084,7 +1084,7 @@ namespace RazerProClickTray
         private DarkNumberBox numActiveDpi;
         private DarkComboBox cmbThumbMode, cmbTiltMode, cmbIdleMinutes, cmbLowBatPct, cmbChromaEffect, cmbRefreshInterval;
         private CheckBox chkSyncMonitor, chkGameBoost, chkNotifyBoostOn, chkNotifyBoostOff, chkThumbReverse, chkTiltReverse, chkLowBatRedRgb, chkAutoStart, chkStartMinimized;
-        private DarkRoundButton btnPickColor, btnApply;
+        private DarkRoundButton btnManualGameMode, btnPickColor, btnApply;
 
         public DashboardForm(TrayApplicationContext context)
         {
@@ -1201,7 +1201,9 @@ namespace RazerProClickTray
             pnlHeroIcon.Paint += (s, e) => { if (headerIconBmp != null) { e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic; e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; e.Graphics.DrawImage(headerIconBmp, 0, 0, 44, 44); } };
             cardHero.Controls.Add(pnlHeroIcon);
 
-            lblDeviceTitle = AddLabel(cardHero, "Razer Pro Click V2", 72, 11, 340, 28, RazerGreen, fontTitle);
+            lblDeviceTitle = AddLabel(cardHero, "Razer Pro Click V2", 72, 11, 240, 28, RazerGreen, fontTitle);
+            lblGameModePill = AddLabel(cardHero, "GAME MODE: OFF", 316, 15, 165, 22, TextSecondary, fontStage, ContentAlignment.MiddleCenter);
+            lblGameModePill.BackColor = ControlBg;
             lblConnectionBadge = AddLabel(cardHero, "2.4GHz Wireless  \u2022  PID_00D1  \u2022  FW v1.00", 74, 41, 340, 18, TextSecondary, fontSmall);
             lblBatterySub = AddLabel(cardHero, "Reading telemetry...", 416, 15, 300, 18, TextPrimary, fontSmall, ContentAlignment.MiddleRight);
             lblLastChargedCard = AddLabel(cardHero, "Last Charged: --", 416, 41, 300, 18, TextSecondary, fontSmall, ContentAlignment.MiddleRight);
@@ -1242,8 +1244,9 @@ namespace RazerProClickTray
             chkGameBoost = AddCheck(cardPoll, "Auto-Boost to 1000 Hz in Games (Desktop Apps Excluded)", 16, 103, TextPrimary);
             chkNotifyBoostOn = AddCheck(cardPoll, "Notify When Activated", 16, 128, TextSecondary);
             chkNotifyBoostOff = AddCheck(cardPoll, "Notify When Disabled", 214, 128, TextSecondary);
-            lblGameBoostStatus = AddLabel(cardPoll, "Game Boost: Standby", 16, 156, 386, 18, RazerGreen, fontSection);
+            lblGameBoostStatus = AddLabel(cardPoll, "Game Boost: Standby", 16, 156, 250, 18, RazerGreen, fontSection);
             lblGameBoostStatus.AutoEllipsis = true;
+            btnManualGameMode = AddSecBtn(cardPoll, "Manual: OFF", 278, 151, 124, 24, fontStage, (s, e) => { app.SetManualGameBoostFromUi(!app.ManualGameBoostEnabled); RefreshFromContext(false); });
             AddSecBtn(cardPoll, "+ Add Game", 16, 184, 124, 28, fontSmall, (s, e) => PromptExe(false));
             AddSecBtn(cardPoll, "Exclude App", 147, 184, 124, 28, fontSmall, (s, e) => PromptExe(true));
             AddSecBtn(cardPoll, "Reset Lists", 278, 184, 124, 28, fontSmall, (s, e) => { stagedCustomGames.Clear(); stagedExcludedApps.Clear(); customGamesModified = excludedAppsModified = true; MarkPending("Reset custom game & excluded app lists \u2014 click Apply Changes"); });
@@ -1449,10 +1452,20 @@ namespace RazerProClickTray
             try
             {
                 RazerDeviceStatus st = app.CurrentStatus;
-                lblGameBoostStatus.Text = !app.AutoGameBoostEnabled ? "Game Boost: Disabled"
-                    : app.IsGameBoostActive ? ("Game Boost: ACTIVE (1000 Hz \u2014 " + app.ActiveGameName + ")")
-                    : string.Format("Game Boost: Standby ({0} Hz Desktop \u2192 1000 Hz In-Game)", app.DesktopPollingRate);
-                lblGameBoostStatus.ForeColor = !app.AutoGameBoostEnabled ? TextSecondary : (app.IsGameBoostActive ? AccentMagenta : RazerGreen);
+                bool active = app.IsGameBoostActive;
+                lblGameModePill.Text = active ? (app.ManualGameBoostEnabled ? "GAME MODE: MANUAL" : "GAME MODE: AUTO") : "GAME MODE: OFF";
+                lblGameModePill.ForeColor = active ? Color.Black : TextSecondary;
+                lblGameModePill.BackColor = active ? AccentMagenta : ControlBg;
+                btnManualGameMode.Text = app.ManualGameBoostEnabled ? "Manual: ON" : "Manual: OFF";
+                btnManualGameMode.FillColor = app.ManualGameBoostEnabled ? AccentMagenta : Color.FromArgb(40, 45, 55);
+                btnManualGameMode.ForeColor = app.ManualGameBoostEnabled ? Color.Black : TextPrimary;
+                btnManualGameMode.BorderColor = app.ManualGameBoostEnabled ? AccentMagenta : CardBorder;
+
+                lblGameBoostStatus.Text = app.ManualGameBoostEnabled ? "Game Mode: ACTIVE (Manual 1000 Hz)"
+                    : !app.AutoGameBoostEnabled ? "Game Mode: Auto Off (Standby)"
+                    : active ? ("Game Mode: ACTIVE (Auto \u2014 " + app.ActiveGameName + ")")
+                    : string.Format("Game Mode: Standby ({0} Hz \u2192 1000 Hz)", app.DesktopPollingRate);
+                lblGameBoostStatus.ForeColor = active ? AccentMagenta : (app.AutoGameBoostEnabled ? RazerGreen : TextSecondary);
                 lblLastChargedCard.Text = "Last Charged: " + (!string.IsNullOrEmpty(app.LastChargedTime) ? app.LastChargedTime : "Not recorded yet");
 
                 if (st == null)
@@ -1526,7 +1539,7 @@ namespace RazerProClickTray
         private NotifyIcon notifyIcon;
         private ContextMenuStrip contextMenu;
         private ToolStripMenuItem lblHeader, lblBattery, lblLastCharged, lblDetails, lblGameState;
-        private ToolStripMenuItem autoStartTopItem, autoStartSubItem, startMinimizedSubItem, gameBoostToggleItem, notifyBoostOnItem, notifyBoostOffItem, syncDisplayRateItem;
+        private ToolStripMenuItem autoStartTopItem, autoStartSubItem, startMinimizedSubItem, manualGameBoostItem, gameBoostToggleItem, notifyBoostOnItem, notifyBoostOffItem, syncDisplayRateItem;
         private readonly Dictionary<int, ToolStripMenuItem> rateItems = new Dictionary<int, ToolStripMenuItem>(), dpiItems = new Dictionary<int, ToolStripMenuItem>(), idleItems = new Dictionary<int, ToolStripMenuItem>(), lowBatItems = new Dictionary<int, ToolStripMenuItem>(), thumbBtnItems = new Dictionary<int, ToolStripMenuItem>(), tiltWheelItems = new Dictionary<int, ToolStripMenuItem>(), refreshItems = new Dictionary<int, ToolStripMenuItem>();
 
         private System.Windows.Forms.Timer refreshTimer;
@@ -1541,7 +1554,7 @@ namespace RazerProClickTray
         private DashboardForm dashboardForm;
 
         private int desktopPollingRate = 250, refreshSeconds = 30, preferredChromaEffect = 1, preferredChromaBrightness = 100;
-        private bool autoGameBoostEnabled = true, notifyGameBoostOn = true, notifyGameBoostOff = true, syncWithDisplayRefreshRate, startMinimized = true, lowBatRedRgbEnabled = true;
+        private bool manualGameBoostEnabled = false, autoGameBoostEnabled = true, notifyGameBoostOn = true, notifyGameBoostOff = true, syncWithDisplayRefreshRate, startMinimized = true, lowBatRedRgbEnabled = true;
         private Color preferredChromaColor = Color.FromArgb(68, 214, 44);
         private string lastChargedTime = "", activeGameName;
         private DateTime lastChargedWriteUtc = DateTime.MinValue;
@@ -1552,6 +1565,7 @@ namespace RazerProClickTray
         public int DisplayedBatteryPercent { get { return (lastStatus != null && (lastStatus.IsAwake || lastValidBattery < 0)) ? lastStatus.BatteryPercent : Math.Max(0, lastValidBattery); } }
         public int DesktopPollingRate { get { return desktopPollingRate; } }
         public int RefreshSeconds { get { return refreshSeconds; } }
+        public bool ManualGameBoostEnabled { get { return manualGameBoostEnabled; } }
         public bool AutoGameBoostEnabled { get { return autoGameBoostEnabled; } }
         public bool NotifyGameBoostOn { get { return notifyGameBoostOn; } }
         public bool NotifyGameBoostOff { get { return notifyGameBoostOff; } }
@@ -1656,6 +1670,15 @@ namespace RazerProClickTray
             else SavePreferences();
         }
 
+        public void SetManualGameBoostFromUi(bool enabled)
+        {
+            manualGameBoostEnabled = enabled;
+            if (manualGameBoostItem != null) manualGameBoostItem.Checked = enabled;
+            SavePreferences();
+            CheckGameAndDisplayActivity(IntPtr.Zero, false);
+            TriggerAsyncBackgroundPoll();
+        }
+
         public void SetAutoGameBoostFromUi(bool enabled, bool refreshUi = true)
         {
             autoGameBoostEnabled = enabled;
@@ -1745,6 +1768,7 @@ namespace RazerProClickTray
                     if (pr == 125 || pr == 250 || pr == 500 || pr == 1000) desktopPollingRate = pr;
                     int rs = ReadRegInt(k, "RefreshSeconds", refreshSeconds);
                     if (rs >= 5) refreshSeconds = rs;
+                    manualGameBoostEnabled = ReadRegBool(k, "ManualGameBoost", manualGameBoostEnabled);
                     autoGameBoostEnabled = ReadRegBool(k, "AutoGameBoost", autoGameBoostEnabled);
                     notifyGameBoostOn = ReadRegBool(k, "NotifyGameBoostOn", notifyGameBoostOn);
                     notifyGameBoostOff = ReadRegBool(k, "NotifyGameBoostOff", notifyGameBoostOff);
@@ -1771,6 +1795,7 @@ namespace RazerProClickTray
                     if (k == null) return;
                     k.SetValue("PreferredPollingRate", desktopPollingRate, RegistryValueKind.DWord);
                     k.SetValue("RefreshSeconds", refreshSeconds, RegistryValueKind.DWord);
+                    k.SetValue("ManualGameBoost", manualGameBoostEnabled ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("AutoGameBoost", autoGameBoostEnabled ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("NotifyGameBoostOn", notifyGameBoostOn ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("NotifyGameBoostOff", notifyGameBoostOff ? 1 : 0, RegistryValueKind.DWord);
@@ -1817,6 +1842,20 @@ namespace RazerProClickTray
                 {
                     int target = RazerHid.GetClosestSupportedRateForDisplay(NativeWin32.GetPrimaryDisplayRefreshRate());
                     if (target != desktopPollingRate) { desktopPollingRate = target; ApplyPollingRateAsync(desktopPollingRate); }
+                }
+                if (manualGameBoostEnabled)
+                {
+                    if (!isGameBoostActive)
+                    {
+                        isGameBoostActive = true; activeGameName = "Manual";
+                        ApplyPollingRateAsync(1000); ShowGameBoostNotification(true, "Manual Mode");
+                    }
+                    else
+                    {
+                        activeGameName = "Manual";
+                        if (lblGameState != null) lblGameState.Text = "Game Mode: ACTIVE (Manual 1000 Hz)";
+                    }
+                    return;
                 }
                 if (!autoGameBoostEnabled)
                 {
@@ -1917,6 +1956,7 @@ namespace RazerProClickTray
             }
 
             ToolStripMenuItem gameMenu = AddMenuItem(contextMenu.Items, "Gaming Activity Boost (Auto 1000 Hz)");
+            manualGameBoostItem = AddMenuItem(gameMenu.DropDownItems, "Manual Game Mode (Force 1000 Hz)", (s, e) => SetManualGameBoostFromUi(!manualGameBoostEnabled), true, manualGameBoostEnabled);
             gameBoostToggleItem = AddMenuItem(gameMenu.DropDownItems, "Auto-Maximize to 1000 Hz When Any Game Launches", (s, e) => SetAutoGameBoostFromUi(!autoGameBoostEnabled), true, autoGameBoostEnabled);
             notifyBoostOnItem = AddMenuItem(gameMenu.DropDownItems, "Notify When Game Boost Activates", (s, e) => SetGameBoostNotificationsFromUi(!notifyGameBoostOn, notifyGameBoostOff), true, notifyGameBoostOn);
             notifyBoostOffItem = AddMenuItem(gameMenu.DropDownItems, "Notify When Game Boost Disables", (s, e) => SetGameBoostNotificationsFromUi(notifyGameBoostOn, !notifyGameBoostOff), true, notifyGameBoostOff);
@@ -2016,10 +2056,12 @@ namespace RazerProClickTray
 
                 autoStartTopItem.Checked = autoStartSubItem.Checked = cachedAutoStartEnabled;
                 startMinimizedSubItem.Checked = startMinimized;
+                if (manualGameBoostItem != null) manualGameBoostItem.Checked = manualGameBoostEnabled;
                 gameBoostToggleItem.Checked = autoGameBoostEnabled;
-                lblGameState.Text = !autoGameBoostEnabled ? "Game Boost: Disabled"
-                    : isGameBoostActive ? ("Game Boost: ACTIVE (1000 Hz - " + activeGameName + ")")
-                    : ("Game Boost: Standby (Desktop " + desktopPollingRate + " Hz -> Game 1000 Hz)");
+                lblGameState.Text = manualGameBoostEnabled ? "Game Mode: ACTIVE (Manual 1000 Hz)"
+                    : !autoGameBoostEnabled ? "Game Mode: Auto Off (Standby)"
+                    : isGameBoostActive ? ("Game Mode: ACTIVE (Auto - " + activeGameName + ")")
+                    : ("Game Mode: Standby (Desktop " + desktopPollingRate + " Hz -> Game 1000 Hz)");
 
                 if (st == null)
                 {
