@@ -42,7 +42,6 @@ namespace RazerProClickTray
         public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)] public static extern bool DestroyIcon(IntPtr handle);
-        [DllImport("user32.dll", CharSet = CharSet.Auto)] public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
         [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int pquns);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -1069,7 +1068,7 @@ namespace RazerProClickTray
         private readonly Font fontRegular = new Font("Segoe UI", 9f, FontStyle.Regular), fontSmall = new Font("Segoe UI", 8.5f, FontStyle.Regular), fontStage = new Font("Segoe UI", 8f, FontStyle.Bold);
         private readonly Pen penCardBorder = new Pen(CardBorder, 1), penDivider = new Pen(Color.FromArgb(42, 46, 55), 1);
 
-        private Icon formAppIcon, titlebarIcon;
+        private Icon formAppIcon;
         private Bitmap headerIconBmp;
         private bool isPopulating, hasPendingChanges, customGamesModified, excludedAppsModified, activeDpiEdited, stagesEdited, chromaEdited, currentBarCharging;
         private int currentBarPct, stagedPollingRate = 250, selectedStageIndex = 2;
@@ -1101,7 +1100,6 @@ namespace RazerProClickTray
                 fontTitle.Dispose(); fontBigPct.Dispose(); fontSection.Dispose(); fontBoldBtn.Dispose();
                 fontRegular.Dispose(); fontSmall.Dispose(); fontStage.Dispose(); penCardBorder.Dispose(); penDivider.Dispose();
                 if (headerIconBmp != null) { headerIconBmp.Dispose(); headerIconBmp = null; }
-                if (titlebarIcon != null) { titlebarIcon.Dispose(); titlebarIcon = null; }
                 if (formAppIcon != null) { formAppIcon.Dispose(); formAppIcon = null; }
             }
             base.Dispose(disposing);
@@ -1111,8 +1109,6 @@ namespace RazerProClickTray
         {
             base.OnHandleCreated(e);
             NativeWin32.EnableDarkTitleBar(Handle);
-            if (titlebarIcon != null) NativeWin32.SendMessage(Handle, 0x0080, IntPtr.Zero, titlebarIcon.Handle);
-            if (formAppIcon != null) NativeWin32.SendMessage(Handle, 0x0080, (IntPtr)1, formAppIcon.Handle);
         }
 
         private Label AddLabel(Control parent, string text, int x, int y, int w, int h, Color fg, Font f = null, ContentAlignment align = ContentAlignment.MiddleLeft)
@@ -1192,7 +1188,6 @@ namespace RazerProClickTray
                 Assembly asm = Assembly.GetExecutingAssembly();
                 formAppIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
                 if (formAppIcon != null) Icon = formAppIcon;
-                using (Stream s = asm.GetManifestResourceStream("OpenProClickV2.titlebar.ico")) if (s != null) titlebarIcon = new Icon(s, 16, 16);
                 using (Stream s = asm.GetManifestResourceStream("OpenProClickV2.icon256.png"))
                     headerIconBmp = s != null ? new Bitmap(s) : (formAppIcon != null ? formAppIcon.ToBitmap() : null);
             }
