@@ -327,9 +327,9 @@ final class CardView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(srgbRed: 28/255, green: 30/255, blue: 35/255, alpha: 1).cgColor
-        layer?.borderColor = NSColor(srgbRed: 48/255, green: 52/255, blue: 60/255, alpha: 1).cgColor
-        layer?.borderWidth = 1; layer?.cornerRadius = 8
+        layer?.backgroundColor = NSColor(srgbRed: 27/255, green: 29/255, blue: 32/255, alpha: 1).cgColor
+        layer?.borderColor = NSColor(srgbRed: 39/255, green: 42/255, blue: 47/255, alpha: 1).cgColor
+        layer?.borderWidth = 1; layer?.cornerRadius = 10
     }
     required init?(coder: NSCoder) { nil }
 }
@@ -338,12 +338,12 @@ final class BatteryBarView: NSView {
     var percent = 0 { didSet { needsDisplay = true } }
     var isCharging = false { didSet { needsDisplay = true } }
     override func draw(_ dirtyRect: NSRect) {
-        NSColor(srgbRed: 38/255, green: 43/255, blue: 52/255, alpha: 1).setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+        NSColor(srgbRed: 40/255, green: 44/255, blue: 50/255, alpha: 1).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 2, yRadius: 2).fill()
         let c = max(0, min(100, percent)), fw = bounds.width * CGFloat(c) / 100.0
         guard fw > 2 else { return }
-        (isCharging ? NSColor(srgbRed: 0, green: 210/255, blue: 1, alpha: 1) : c <= 15 ? NSColor(srgbRed: 1, green: 75/255, blue: 75/255, alpha: 1) : c <= 35 ? NSColor(srgbRed: 1, green: 200/255, blue: 40/255, alpha: 1) : NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1)).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: fw, height: bounds.height), xRadius: 5, yRadius: 5).fill()
+        (isCharging ? NSColor(srgbRed: 50/255, green: 199/255, blue: 89/255, alpha: 1) : c <= 15 ? NSColor(srgbRed: 229/255, green: 83/255, blue: 75/255, alpha: 1) : c <= 30 ? NSColor(srgbRed: 217/255, green: 155/255, blue: 38/255, alpha: 1) : NSColor(srgbRed: 46/255, green: 160/255, blue: 67/255, alpha: 1)).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: fw, height: bounds.height), xRadius: 2, yRadius: 2).fill()
     }
 }
 
@@ -353,39 +353,50 @@ final class GameBoostToastBanner {
 
     static func show(title: String, subtitle: String, activated: Bool) {
         dismissWork?.cancel(); activePanel?.orderOut(nil); activePanel = nil
-        let w: CGFloat = 320, h: CGFloat = 62
+        let w: CGFloat = 308, h: CGFloat = 58
         let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let panel = NSPanel(contentRect: NSRect(x: vf.maxX - w - 16, y: vf.maxY - h - 16, width: w, height: h), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = .statusBar; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.ignoresMouseEvents = true; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let card = CardView(frame: NSRect(x: 0, y: 0, width: w, height: h))
-        let accent = activated ? NSColor(srgbRed: 230/255, green: 90/255, blue: 1, alpha: 1) : NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1)
-        let stripe = NSView(frame: NSRect(x: 0, y: 0, width: 5, height: h))
-        stripe.wantsLayer = true; stripe.layer?.backgroundColor = accent.cgColor; card.addSubview(stripe)
-
         var tx: CGFloat = 16
         if let icon = NSImage(named: "AppIcon") {
-            let iv = NSImageView(frame: NSRect(x: 14, y: 13, width: 36, height: 36)); iv.image = icon; card.addSubview(iv); tx = 58
+            let iv = NSImageView(frame: NSRect(x: 13, y: 12, width: 34, height: 34)); iv.image = icon; card.addSubview(iv); tx = 56
         }
-        for (txt, y, font, col) in [(title, 10 as CGFloat, NSFont.boldSystemFont(ofSize: 12.5), accent), (subtitle, 33 as CGFloat, NSFont.systemFont(ofSize: 11.5), NSColor(srgbRed: 220/255, green: 224/255, blue: 232/255, alpha: 1))] {
-            let l = NSTextField(labelWithString: txt)
-            l.frame = NSRect(x: tx, y: y, width: w - tx - 10, height: 20); l.font = font; l.textColor = col; l.lineBreakMode = .byTruncatingTail
-            card.addSubview(l)
-        }
+        let dot = NSView(frame: NSRect(x: tx, y: 16, width: 7, height: 7))
+        dot.wantsLayer = true; dot.layer?.cornerRadius = 3.5
+        dot.layer?.backgroundColor = (activated ? NSColor(srgbRed: 50/255, green: 199/255, blue: 89/255, alpha: 1) : NSColor(srgbRed: 115/255, green: 122/255, blue: 134/255, alpha: 1)).cgColor
+        card.addSubview(dot)
+
+        let l1 = NSTextField(labelWithString: title)
+        l1.frame = NSRect(x: tx + 13, y: 10, width: w - tx - 22, height: 18); l1.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        l1.textColor = NSColor(srgbRed: 236/255, green: 238/255, blue: 242/255, alpha: 1); l1.lineBreakMode = .byTruncatingTail; card.addSubview(l1)
+
+        let l2 = NSTextField(labelWithString: subtitle)
+        l2.frame = NSRect(x: tx, y: 30, width: w - tx - 12, height: 18); l2.font = .systemFont(ofSize: 11.5)
+        l2.textColor = NSColor(srgbRed: 142/255, green: 149/255, blue: 160/255, alpha: 1); l2.lineBreakMode = .byTruncatingTail; card.addSubview(l2)
+
         panel.contentView = card; panel.orderFrontRegardless(); activePanel = panel
         let work = DispatchWorkItem { panel.orderOut(nil); if activePanel === panel { activePanel = nil } }
         dismissWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
     }
 }
 
 final class DashboardWindowController: NSWindowController, NSWindowDelegate {
-    private static let bgDark = NSColor(srgbRed: 16/255, green: 18/255, blue: 22/255, alpha: 1), razerGreen = NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1)
-    private static let accentCyan = NSColor(srgbRed: 0, green: 210/255, blue: 1, alpha: 1), accentMagenta = NSColor(srgbRed: 230/255, green: 90/255, blue: 1, alpha: 1)
-    private static let accentAmber = NSColor(srgbRed: 1, green: 195/255, blue: 50/255, alpha: 1), textPrimary = NSColor(srgbRed: 240/255, green: 242/255, blue: 245/255, alpha: 1)
-    private static let textSecondary = NSColor(srgbRed: 150/255, green: 157/255, blue: 170/255, alpha: 1)
-    private static let ctrlBg = NSColor(srgbRed: 36/255, green: 40/255, blue: 48/255, alpha: 1).cgColor, ctrlBorder = NSColor(srgbRed: 48/255, green: 52/255, blue: 60/255, alpha: 1).cgColor
+    private static let bgDark = NSColor(srgbRed: 20/255, green: 21/255, blue: 23/255, alpha: 1)
+    private static let ctrlBgCol = NSColor(srgbRed: 35/255, green: 38/255, blue: 43/255, alpha: 1)
+    private static let ctrlBorderCol = NSColor(srgbRed: 49/255, green: 53/255, blue: 60/255, alpha: 1)
+    private static let activePillBg = NSColor(srgbRed: 232/255, green: 234/255, blue: 238/255, alpha: 1)
+    private static let activePillFg = NSColor(srgbRed: 20/255, green: 21/255, blue: 23/255, alpha: 1)
+    private static let accentGreen = NSColor(srgbRed: 46/255, green: 160/255, blue: 67/255, alpha: 1)
+    private static let statusGood = NSColor(srgbRed: 50/255, green: 199/255, blue: 89/255, alpha: 1)
+    private static let statusWarn = NSColor(srgbRed: 217/255, green: 155/255, blue: 38/255, alpha: 1)
+    private static let statusErr = NSColor(srgbRed: 229/255, green: 83/255, blue: 75/255, alpha: 1)
+    private static let textPrimary = NSColor(srgbRed: 236/255, green: 238/255, blue: 242/255, alpha: 1)
+    private static let textSecondary = NSColor(srgbRed: 142/255, green: 149/255, blue: 160/255, alpha: 1)
+    private static let textMuted = NSColor(srgbRed: 104/255, green: 111/255, blue: 122/255, alpha: 1)
     private static let pollRates = [125, 250, 500, 1000], defStages = [400, 800, 1600, 3200, 6400], idleMins = [1, 2, 3, 5, 10, 15], lowPcts = [5, 10, 15, 20, 25, 30], refSecs = [10, 30, 60, 300]
 
     private unowned let app: AppDelegate
@@ -393,20 +404,20 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
     private var stagedPollingRate = 250, selectedStageIndex = 2
     private var stagedCustomGames = Set<String>(), stagedExcludedApps = Set<String>()
 
-    private var lblDeviceTitle: NSTextField!, lblConnectionBadge: NSTextField!, lblBatteryBig: NSTextField!, lblBatterySub: NSTextField!, lblLastChargedCard: NSTextField!, lblGameModePill: NSTextField!, lblGameBoostStatus: NSTextField!, lblBrightnessVal: NSTextField!, lblApplyStatus: NSTextField!
-    private var batteryBar: BatteryBarView!, sldActiveDpi: NSSlider!, txtActiveDpi: NSTextField!, sldBrightness: NSSlider!, colorWell: NSColorWell!, btnManualGameMode: NSButton!, btnApply: NSButton!
+    private var lblDeviceTitle: NSTextField!, lblConnectionBadge: NSTextField!, lblBatteryBig: NSTextField!, lblBatterySub: NSTextField!, lblLastChargedCard: NSTextField!, lblGameBoostStatus: NSTextField!, lblBrightnessVal: NSTextField!, lblApplyStatus: NSTextField!
+    private var batteryBar: BatteryBarView!, sldActiveDpi: NSSlider!, txtActiveDpi: NSTextField!, sldBrightness: NSSlider!, colorWell: NSColorWell!, btnGameModePill: NSButton!, btnManualGameMode: NSButton!, btnApply: NSButton!
     private var btnPollRates: [NSButton] = [], btnStages: [NSButton] = [], txtStages: [NSTextField] = []
     private var chkSyncMonitor: NSButton!, chkGameBoost: NSButton!, chkNotifyBoostOn: NSButton!, chkNotifyBoostOff: NSButton!, chkThumbReverse: NSButton!, chkTiltReverse: NSButton!, chkLowBatRedRgb: NSButton!, chkAutoStart: NSButton!, chkStartMinimized: NSButton!
     private var popThumbMode: NSPopUpButton!, popTiltMode: NSPopUpButton!, popIdleMinutes: NSPopUpButton!, popLowBatPct: NSPopUpButton!, popChromaEffect: NSPopUpButton!, popRefreshInterval: NSPopUpButton!
 
     init(app: AppDelegate) {
         self.app = app
-        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 708), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        win.title = "Razer Pro Click V2 — Hardware Control Center"; win.appearance = NSAppearance(named: .darkAqua)
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 860, height: 696), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        win.title = "OpenProClickV2"; win.appearance = NSAppearance(named: .darkAqua)
         win.backgroundColor = Self.bgDark; win.isReleasedWhenClosed = false; win.center()
         super.init(window: win)
         win.delegate = self
-        let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 880, height: 708))
+        let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 860, height: 696))
         win.contentView = root
         buildUi(in: root)
         refreshFromContext(forceReload: true)
@@ -421,18 +432,32 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         p.addSubview(tf); return tf
     }
 
-    @discardableResult private func addBtn(_ p: NSView, _ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ action: Selector, font: NSFont = .boldSystemFont(ofSize: 12), tag: Int = 0) -> NSButton {
+    private func addDivider(_ p: NSView, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+        let v = NSView(frame: NSRect(x: x, y: y, width: w, height: h))
+        v.wantsLayer = true; v.layer?.backgroundColor = NSColor(srgbRed: 37/255, green: 40/255, blue: 46/255, alpha: 1).cgColor
+        p.addSubview(v)
+    }
+
+    private func styleBtn(_ b: NSButton, title: String? = nil, bg: NSColor, border: NSColor, fg: NSColor) {
+        let t = title ?? b.title
+        b.title = t
+        b.layer?.backgroundColor = bg.cgColor
+        b.layer?.borderColor = border.cgColor
+        let ps = NSMutableParagraphStyle(); ps.alignment = .center
+        b.attributedTitle = NSAttributedString(string: t, attributes: [.font: b.font ?? .systemFont(ofSize: 12), .foregroundColor: fg, .paragraphStyle: ps])
+    }
+
+    @discardableResult private func addBtn(_ p: NSView, _ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ action: Selector, font: NSFont = .systemFont(ofSize: 12, weight: .medium), radius: CGFloat = 6, tag: Int = 0) -> NSButton {
         let b = NSButton(title: title, target: self, action: action)
         b.frame = NSRect(x: x, y: y, width: w, height: h); b.tag = tag; b.bezelStyle = .regularSquare; b.isBordered = false; b.wantsLayer = true
-        b.layer?.backgroundColor = NSColor(srgbRed: 40/255, green: 45/255, blue: 55/255, alpha: 1).cgColor
-        b.layer?.borderColor = NSColor(srgbRed: 58/255, green: 64/255, blue: 76/255, alpha: 1).cgColor
-        b.layer?.borderWidth = 1; b.layer?.cornerRadius = 5; b.font = font; b.contentTintColor = Self.textPrimary
+        b.layer?.borderWidth = 1; b.layer?.cornerRadius = radius; b.font = font
+        styleBtn(b, title: title, bg: Self.ctrlBgCol, border: Self.ctrlBorderCol, fg: Self.textPrimary)
         p.addSubview(b); return b
     }
 
     private func addCheck(_ p: NSView, _ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ action: Selector = #selector(onControlEdited)) -> NSButton {
         let b = NSButton(checkboxWithTitle: title, target: self, action: action)
-        b.frame = NSRect(x: x, y: y, width: w, height: 20); p.addSubview(b); return b
+        b.frame = NSRect(x: x, y: y, width: w, height: 20); b.font = .systemFont(ofSize: 12); p.addSubview(b); return b
     }
 
     private func addPopUp(_ p: NSView, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ items: [String], _ action: Selector = #selector(onControlEdited)) -> NSPopUpButton {
@@ -441,105 +466,104 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
     }
 
     private func buildUi(in root: NSView) {
-        let leftX: CGFloat = 16, rightX: CGFloat = 446, halfW: CGFloat = 418, fullW: CGFloat = 848
-        let fSec = NSFont.boldSystemFont(ofSize: 11), fReg = NSFont.systemFont(ofSize: 12), fSm = NSFont.systemFont(ofSize: 11.5)
+        let leftX: CGFloat = 20, rightX: CGFloat = 437, halfW: CGFloat = 403, fullW: CGFloat = 820
+        let fSec = NSFont.systemFont(ofSize: 12.5, weight: .semibold), fReg = NSFont.systemFont(ofSize: 12), fSm = NSFont.systemFont(ofSize: 11.5)
 
-        let cardHero = CardView(frame: NSRect(x: leftX, y: 14, width: fullW, height: 102)); root.addSubview(cardHero)
+        let cardHero = CardView(frame: NSRect(x: leftX, y: 18, width: fullW, height: 88)); root.addSubview(cardHero)
         if let appIcon = NSImage(named: "AppIcon") {
-            let iv = NSImageView(frame: NSRect(x: 16, y: 12, width: 48, height: 48)); iv.image = appIcon; iv.imageScaling = .scaleProportionallyUpOrDown; cardHero.addSubview(iv)
+            let iv = NSImageView(frame: NSRect(x: 18, y: 16, width: 40, height: 40)); iv.image = appIcon; iv.imageScaling = .scaleProportionallyUpOrDown; cardHero.addSubview(iv)
         }
-        lblDeviceTitle = addLbl(cardHero, "Razer Pro Click V2", 76, 11, 236, 26, .boldSystemFont(ofSize: 18), Self.razerGreen)
-        lblGameModePill = addLbl(cardHero, "GAME MODE: OFF", 316, 14, 160, 20, .boldSystemFont(ofSize: 10.5), Self.textSecondary, .center)
-        lblGameModePill.wantsLayer = true; lblGameModePill.drawsBackground = true; lblGameModePill.backgroundColor = NSColor(srgbRed: 36/255, green: 40/255, blue: 48/255, alpha: 1)
-        lblGameModePill.layer?.cornerRadius = 5
-        lblConnectionBadge = addLbl(cardHero, "2.4GHz Wireless  •  PID_00D1  •  FW v1.00", 76, 41, 336, 18, fSm, Self.textSecondary)
-        lblBatterySub = addLbl(cardHero, "Reading telemetry...", 416, 14, 300, 18, fSm, Self.textPrimary, .right)
-        lblLastChargedCard = addLbl(cardHero, "Last Charged: --", 416, 41, 300, 18, fSm, Self.textSecondary, .right)
-        lblBatteryBig = addLbl(cardHero, "--%", 720, 11, 112, 44, .boldSystemFont(ofSize: 28), Self.razerGreen, .right)
-        batteryBar = BatteryBarView(frame: NSRect(x: 16, y: 74, width: fullW - 32, height: 12)); cardHero.addSubview(batteryBar)
+        lblDeviceTitle = addLbl(cardHero, "Razer Pro Click V2", 70, 14, 236, 24, .systemFont(ofSize: 17, weight: .semibold), Self.textPrimary)
+        btnGameModePill = addBtn(cardHero, "● Game Mode · Off", 312, 16, 148, 22, #selector(onManualGameModeClicked), font: .systemFont(ofSize: 11, weight: .medium), radius: 11)
+        lblConnectionBadge = addLbl(cardHero, "2.4 GHz Wireless · Firmware v1.00", 70, 40, 380, 18, fSm, Self.textSecondary)
+        lblBatterySub = addLbl(cardHero, "Reading status…", 464, 16, 236, 18, fSm, Self.textSecondary, .right)
+        lblLastChargedCard = addLbl(cardHero, "Last charged · —", 464, 40, 236, 18, fSm, Self.textMuted, .right)
+        lblBatteryBig = addLbl(cardHero, "--%", 706, 13, 96, 42, .systemFont(ofSize: 25, weight: .semibold), Self.textPrimary, .right)
+        batteryBar = BatteryBarView(frame: NSRect(x: 18, y: 72, width: fullW - 36, height: 4)); cardHero.addSubview(batteryBar)
 
-        let cardPoll = CardView(frame: NSRect(x: leftX, y: 128, width: halfW, height: 226)); root.addSubview(cardPoll)
-        addLbl(cardPoll, "POLLING RATE & GAME BOOST", 16, 12, 386, 18, fSec, Self.razerGreen)
+        let cardPoll = CardView(frame: NSRect(x: leftX, y: 120, width: halfW, height: 224)); root.addSubview(cardPoll)
+        addLbl(cardPoll, "Polling & Game Mode", 18, 14, 367, 18, fSec, Self.textSecondary)
         for (i, r) in Self.pollRates.enumerated() {
-            btnPollRates.append(addBtn(cardPoll, "\(r) Hz", 16 + CGFloat(i) * 98, 36, 92, 32, #selector(onPollRateClicked(_:)), tag: r))
+            btnPollRates.append(addBtn(cardPoll, "\(r) Hz", 18 + CGFloat(i) * 93, 39, 86, 30, #selector(onPollRateClicked(_:)), font: .systemFont(ofSize: 12, weight: .semibold), tag: r))
         }
         let dispHz = MacSystemHelper.primaryDisplayRefreshRate()
-        chkSyncMonitor = addCheck(cardPoll, "Sync Desktop Rate with Display (\(dispHz) Hz → \(MacSystemHelper.closestSupportedPollingRate(forDisplayHz: dispHz)) Hz)", 16, 78, 386, #selector(onSyncMonitorChanged))
-        chkGameBoost = addCheck(cardPoll, "Auto-Boost to 1000 Hz in Games (Desktop Apps Excluded)", 16, 103, 386)
-        chkNotifyBoostOn = addCheck(cardPoll, "Notify When Activated", 16, 128, 185)
-        chkNotifyBoostOff = addCheck(cardPoll, "Notify When Disabled", 214, 128, 185)
-        lblGameBoostStatus = addLbl(cardPoll, "Game Mode: Standby", 16, 156, 252, 18, fSec, Self.razerGreen)
-        btnManualGameMode = addBtn(cardPoll, "Manual: OFF", 278, 152, 124, 24, #selector(onManualGameModeClicked), font: .boldSystemFont(ofSize: 10.5))
-        addBtn(cardPoll, "+ Add Game", 16, 184, 124, 28, #selector(onAddGameClicked), font: .systemFont(ofSize: 11))
-        addBtn(cardPoll, "Exclude App", 147, 184, 124, 28, #selector(onExcludeAppClicked), font: .systemFont(ofSize: 11))
-        addBtn(cardPoll, "Reset Lists", 278, 184, 124, 28, #selector(onClearGamesClicked), font: .systemFont(ofSize: 11))
+        chkSyncMonitor = addCheck(cardPoll, "Match display refresh (\(dispHz) Hz → \(MacSystemHelper.closestSupportedPollingRate(forDisplayHz: dispHz)) Hz)", 18, 81, 367, #selector(onSyncMonitorChanged))
+        chkGameBoost = addCheck(cardPoll, "Automatic 1000 Hz in games", 18, 105, 367)
+        chkNotifyBoostOn = addCheck(cardPoll, "Notify on start", 18, 129, 165)
+        chkNotifyBoostOff = addCheck(cardPoll, "Notify on exit", 198, 129, 165)
+        addDivider(cardPoll, 18, 155, 367, 1)
+        lblGameBoostStatus = addLbl(cardPoll, "Standby · 250 Hz", 18, 163, 248, 18, fSm, Self.textSecondary)
+        btnManualGameMode = addBtn(cardPoll, "Manual: Off", 275, 161, 110, 24, #selector(onManualGameModeClicked), font: .systemFont(ofSize: 11, weight: .medium))
+        addBtn(cardPoll, "Add game…", 18, 190, 117, 24, #selector(onAddGameClicked), font: .systemFont(ofSize: 11))
+        addBtn(cardPoll, "Exclude app…", 143, 190, 117, 24, #selector(onExcludeAppClicked), font: .systemFont(ofSize: 11))
+        addBtn(cardPoll, "Reset rules", 268, 190, 117, 24, #selector(onClearGamesClicked), font: .systemFont(ofSize: 11))
 
-        let cardDpi = CardView(frame: NSRect(x: rightX, y: 128, width: halfW, height: 226)); root.addSubview(cardDpi)
-        addLbl(cardDpi, "DPI SENSITIVITY & ONBOARD STAGES", 16, 12, 386, 18, fSec, Self.razerGreen)
-        addLbl(cardDpi, "Active Sensitivity (100 – 30,000 DPI):", 16, 42, 280, 20, fReg, Self.textSecondary)
-        txtActiveDpi = NSTextField(string: "1600"); txtActiveDpi.frame = NSRect(x: 312, y: 39, width: 90, height: 24)
+        let cardDpi = CardView(frame: NSRect(x: rightX, y: 120, width: halfW, height: 224)); root.addSubview(cardDpi)
+        addLbl(cardDpi, "Sensitivity", 18, 14, 367, 18, fSec, Self.textSecondary)
+        addLbl(cardDpi, "Active DPI", 18, 43, 240, 20, fReg, Self.textPrimary)
+        txtActiveDpi = NSTextField(string: "1600"); txtActiveDpi.frame = NSRect(x: 301, y: 39, width: 84, height: 24)
         txtActiveDpi.alignment = .center; txtActiveDpi.target = self; txtActiveDpi.action = #selector(onDpiTextChanged); cardDpi.addSubview(txtActiveDpi)
         sldActiveDpi = NSSlider(value: 1600, minValue: 100, maxValue: 30000, target: self, action: #selector(onDpiSliderChanged))
-        sldActiveDpi.frame = NSRect(x: 16, y: 76, width: 386, height: 24); cardDpi.addSubview(sldActiveDpi)
-        addLbl(cardDpi, "Onboard Hardware Stages (click stage to activate):", 16, 114, 386, 18, fSm, Self.textSecondary)
+        sldActiveDpi.frame = NSRect(x: 18, y: 76, width: 367, height: 22); cardDpi.addSubview(sldActiveDpi)
+        addDivider(cardDpi, 18, 112, 367, 1)
+        addLbl(cardDpi, "Onboard stages", 18, 121, 367, 18, fSm, Self.textSecondary)
         for i in 0..<5 {
-            let sx = 16 + CGFloat(i) * 78
-            btnStages.append(addBtn(cardDpi, "Stage \(i + 1)", sx, 140, 74, 28, #selector(onStageButtonClicked(_:)), font: .boldSystemFont(ofSize: 10.5), tag: i))
-            let tf = NSTextField(string: "\(Self.defStages[i])"); tf.frame = NSRect(x: sx, y: 176, width: 74, height: 24)
+            let sx = 18 + CGFloat(i) * 75
+            btnStages.append(addBtn(cardDpi, "\(i + 1)", sx, 147, 67, 26, #selector(onStageButtonClicked(_:)), font: .systemFont(ofSize: 11.5, weight: .semibold), tag: i))
+            let tf = NSTextField(string: "\(Self.defStages[i])"); tf.frame = NSRect(x: sx, y: 179, width: 67, height: 24)
             tf.alignment = .center; tf.target = self; tf.action = #selector(onStageTextChanged); cardDpi.addSubview(tf); txtStages.append(tf)
         }
         updateStageHighlights()
 
-        let cardBtn = CardView(frame: NSRect(x: leftX, y: 366, width: fullW, height: 106)); root.addSubview(cardBtn)
-        addLbl(cardBtn, "ONBOARD HARDWARE BUTTON REMAPPING (STORED IN MOUSE FLASH)", 16, 12, 600, 18, fSec, Self.razerGreen)
-        addLbl(cardBtn, "Thumb Side Buttons (Buttons 4 & 5)", 16, 38, 290, 20, fReg, Self.textPrimary)
-        chkThumbReverse = addCheck(cardBtn, "Reverse", 336, 38, 76)
-        popThumbMode = addPopUp(cardBtn, 16, 62, 392, RazerMacHid.buttonPairLabels)
-        addLbl(cardBtn, "Scroll Wheel Tilt (Left & Right Tilt)", 440, 38, 290, 20, fReg, Self.textPrimary)
-        chkTiltReverse = addCheck(cardBtn, "Reverse", 760, 38, 76)
-        popTiltMode = addPopUp(cardBtn, 440, 62, 392, RazerMacHid.buttonPairLabels)
+        let cardBtn = CardView(frame: NSRect(x: leftX, y: 358, width: fullW, height: 104)); root.addSubview(cardBtn)
+        addLbl(cardBtn, "Buttons", 18, 14, 380, 18, fSec, Self.textSecondary)
+        addLbl(cardBtn, "Thumb buttons", 18, 38, 240, 20, fReg, Self.textPrimary)
+        chkThumbReverse = addCheck(cardBtn, "Invert", 326, 38, 66)
+        popThumbMode = addPopUp(cardBtn, 18, 62, 374, RazerMacHid.buttonPairLabels)
+        addDivider(cardBtn, 410, 38, 1, 50)
+        addLbl(cardBtn, "Scroll wheel tilt", 428, 38, 240, 20, fReg, Self.textPrimary)
+        chkTiltReverse = addCheck(cardBtn, "Invert", 736, 38, 66)
+        popTiltMode = addPopUp(cardBtn, 428, 62, 374, RazerMacHid.buttonPairLabels)
 
-        let cardChroma = CardView(frame: NSRect(x: leftX, y: 484, width: halfW, height: 158)); root.addSubview(cardChroma)
-        addLbl(cardChroma, "CHROMA UNDERGLOW LIGHTING", 16, 12, 386, 18, fSec, Self.razerGreen)
-        addLbl(cardChroma, "Effect:", 16, 42, 56, 20, fReg, Self.textSecondary)
-        popChromaEffect = addPopUp(cardChroma, 76, 38, 256, ["Off (Battery Saver)", "Spectrum Cycling", "Wave", "Static Color", "Breathing Color"], #selector(onChromaEdited))
-        colorWell = NSColorWell(frame: NSRect(x: 342, y: 38, width: 60, height: 26)); colorWell.color = Self.razerGreen; colorWell.target = self; colorWell.action = #selector(onChromaEdited); cardChroma.addSubview(colorWell)
-        addLbl(cardChroma, "Brightness:", 16, 82, 74, 20, fReg, Self.textSecondary)
+        let cardChroma = CardView(frame: NSRect(x: leftX, y: 476, width: halfW, height: 154)); root.addSubview(cardChroma)
+        addLbl(cardChroma, "Lighting", 18, 14, 367, 18, fSec, Self.textSecondary)
+        addLbl(cardChroma, "Effect", 18, 42, 62, 20, fReg, Self.textSecondary)
+        popChromaEffect = addPopUp(cardChroma, 84, 38, 232, ["Off", "Spectrum Cycling", "Wave", "Static Color", "Breathing"], #selector(onChromaEdited))
+        colorWell = NSColorWell(frame: NSRect(x: 325, y: 38, width: 60, height: 26)); colorWell.color = NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1); colorWell.target = self; colorWell.action = #selector(onChromaEdited); cardChroma.addSubview(colorWell)
+        addLbl(cardChroma, "Brightness", 18, 80, 68, 20, fReg, Self.textSecondary)
         sldBrightness = NSSlider(value: 100, minValue: 0, maxValue: 100, target: self, action: #selector(onBrightnessChanged))
-        sldBrightness.frame = NSRect(x: 94, y: 80, width: 258, height: 22); cardChroma.addSubview(sldBrightness)
-        lblBrightnessVal = addLbl(cardChroma, "100%", 356, 82, 46, 20, fReg, Self.textPrimary, .right)
-        chkLowBatRedRgb = addCheck(cardChroma, "Red RGB Alert When Below Low-Battery Threshold", 16, 118, 386)
+        sldBrightness.frame = NSRect(x: 90, y: 78, width: 249, height: 22); cardChroma.addSubview(sldBrightness)
+        lblBrightnessVal = addLbl(cardChroma, "100%", 341, 80, 44, 20, fReg, Self.textPrimary, .right)
+        chkLowBatRedRgb = addCheck(cardChroma, "Red alert on low battery", 18, 115, 367)
 
-        let cardPower = CardView(frame: NSRect(x: rightX, y: 484, width: halfW, height: 158)); root.addSubview(cardPower)
-        addLbl(cardPower, "POWER SAVING & MENU BAR", 16, 12, 386, 18, fSec, Self.razerGreen)
-        addLbl(cardPower, "Idle Sleep:", 16, 42, 68, 20, fReg, Self.textSecondary)
-        popIdleMinutes = addPopUp(cardPower, 88, 38, 106, ["1 min", "2 min", "3 min", "5 min", "10 min", "15 min"])
-        addLbl(cardPower, "Low Bat Warn:", 210, 42, 88, 20, fReg, Self.textSecondary)
-        popLowBatPct = addPopUp(cardPower, 302, 38, 100, ["5%", "10%", "15%", "20%", "25%", "30%"])
-        addLbl(cardPower, "Telemetry Poll:", 16, 82, 98, 20, fReg, Self.textSecondary)
-        popRefreshInterval = addPopUp(cardPower, 118, 78, 284, ["Every 10 Seconds", "Every 30 Seconds", "Every 1 Minute", "Every 5 Minutes"])
-        chkAutoStart = addCheck(cardPower, "Start at Login", 16, 118, 170)
-        chkStartMinimized = addCheck(cardPower, "Start Minimized to Menu Bar", 196, 118, 210)
+        let cardPower = CardView(frame: NSRect(x: rightX, y: 476, width: halfW, height: 154)); root.addSubview(cardPower)
+        addLbl(cardPower, "Power & Startup", 18, 14, 367, 18, fSec, Self.textSecondary)
+        addLbl(cardPower, "Sleep after", 18, 42, 70, 20, fReg, Self.textSecondary)
+        popIdleMinutes = addPopUp(cardPower, 92, 38, 98, ["1 min", "2 min", "3 min", "5 min", "10 min", "15 min"])
+        addLbl(cardPower, "Low battery", 206, 42, 82, 20, fReg, Self.textSecondary)
+        popLowBatPct = addPopUp(cardPower, 293, 38, 92, ["5%", "10%", "15%", "20%", "25%", "30%"])
+        addLbl(cardPower, "Poll every", 18, 80, 70, 20, fReg, Self.textSecondary)
+        popRefreshInterval = addPopUp(cardPower, 92, 76, 293, ["10 seconds", "30 seconds", "1 minute", "5 minutes"])
+        chkAutoStart = addCheck(cardPower, "Launch at login", 18, 115, 165)
+        chkStartMinimized = addCheck(cardPower, "Start in menu bar", 198, 115, 185)
 
-        let barY: CGFloat = 656
-        addBtn(root, "Refresh", leftX, barY, 104, 36, #selector(onRefreshClicked))
-        lblApplyStatus = addLbl(root, "Synced with mouse", leftX + 116, barY + 9, 465, 20, fSm, Self.textSecondary)
-        addBtn(root, "Defaults", leftX + fullW - 254, barY, 114, 36, #selector(onDefaultsClicked))
-        btnApply = addBtn(root, "Apply Changes", leftX + fullW - 132, barY, 132, 36, #selector(onApplyClicked))
-        btnApply.layer?.backgroundColor = Self.razerGreen.cgColor; btnApply.layer?.borderColor = Self.razerGreen.cgColor; btnApply.contentTintColor = .black
+        let barY: CGFloat = 644
+        addBtn(root, "Refresh", leftX, barY, 92, 34, #selector(onRefreshClicked), font: fReg)
+        lblApplyStatus = addLbl(root, "Up to date", leftX + 104, barY + 8, 475, 18, fSm, Self.textMuted)
+        addBtn(root, "Reset", leftX + fullW - 226, barY, 96, 34, #selector(onDefaultsClicked), font: fReg)
+        btnApply = addBtn(root, "Apply", leftX + fullW - 120, barY, 120, 34, #selector(onApplyClicked), font: .systemFont(ofSize: 12, weight: .semibold))
+        styleBtn(btnApply, bg: Self.accentGreen, border: Self.accentGreen, fg: .white)
     }
 
     private func styleToggleGroup(_ btns: [NSButton], activeIdx: Int, inactiveFg: NSColor) {
         for (i, b) in btns.enumerated() {
             let on = (i == activeIdx)
-            b.layer?.backgroundColor = on ? Self.razerGreen.cgColor : Self.ctrlBg
-            b.layer?.borderColor = on ? Self.razerGreen.cgColor : Self.ctrlBorder
-            b.contentTintColor = on ? .black : inactiveFg
+            styleBtn(b, bg: on ? Self.activePillBg : Self.ctrlBgCol, border: on ? Self.activePillBg : Self.ctrlBorderCol, fg: on ? Self.activePillFg : inactiveFg)
         }
     }
     private func updatePollHighlights() { styleToggleGroup(btnPollRates, activeIdx: Self.pollRates.firstIndex(of: stagedPollingRate) ?? 1, inactiveFg: Self.textPrimary) }
     private func updateStageHighlights() { styleToggleGroup(btnStages, activeIdx: selectedStageIndex, inactiveFg: Self.textSecondary) }
-    private func markPending(_ msg: String = "Unsaved changes — click Apply Changes to save") { guard !isPopulating else { return }; hasPendingChanges = true; lblApplyStatus.stringValue = msg; lblApplyStatus.textColor = Self.accentAmber }
+    private func markPending(_ msg: String = "Unsaved changes — click Apply to save") { guard !isPopulating else { return }; hasPendingChanges = true; lblApplyStatus.stringValue = msg; lblApplyStatus.textColor = Self.statusWarn }
 
     @objc private func onControlEdited() { markPending() }
     @objc private func onChromaEdited() { guard !isPopulating else { return }; chromaEdited = true; markPending() }
@@ -549,7 +573,7 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
     @objc private func onPollRateClicked(_ sender: NSButton) {
         guard !isPopulating else { return }
         stagedPollingRate = sender.tag; isPopulating = true; chkSyncMonitor.state = .off; isPopulating = false
-        updatePollHighlights(); markPending("Pending polling rate change — click Apply Changes to save")
+        updatePollHighlights(); markPending("Polling rate changed — click Apply to save")
     }
 
     @objc private func onSyncMonitorChanged() {
@@ -580,21 +604,21 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
 
     private func pickApp(isExclude: Bool) {
         let p = NSOpenPanel()
-        p.title = isExclude ? "Select a Desktop App (.app) to Never Trigger Game Boost" : "Select a macOS Game (.app) to Trigger 1000 Hz Polling Rate"
+        p.title = isExclude ? "Select an App (.app) to Exclude from Game Mode" : "Select a Game (.app) for Automatic 1000 Hz"
         p.allowedContentTypes = [.applicationBundle, .unixExecutable]; p.allowsMultipleSelection = false; p.directoryURL = URL(fileURLWithPath: "/Applications")
         guard p.runModal() == .OK, let url = p.url else { return }
         let nm = url.deletingPathExtension().lastPathComponent
         guard !nm.isEmpty else { return }
         if isExclude { stagedCustomGames.remove(nm); stagedExcludedApps.insert(nm) } else { stagedExcludedApps.remove(nm); stagedCustomGames.insert(nm) }
         customGamesModified = true; excludedAppsModified = true
-        markPending(isExclude ? "Excluded '\(nm)' — click Apply Changes" : "Added '\(nm)' to games — click Apply Changes")
+        markPending(isExclude ? "Excluded \(nm) — click Apply to save" : "Added \(nm) — click Apply to save")
     }
 
     @objc private func onManualGameModeClicked() { app.setManualGameBoost(!app.manualGameBoostEnabled); refreshFromContext(forceReload: false) }
     @objc private func onAddGameClicked() { pickApp(isExclude: false) }
     @objc private func onExcludeAppClicked() { pickApp(isExclude: true) }
-    @objc private func onClearGamesClicked() { stagedCustomGames.removeAll(); stagedExcludedApps.removeAll(); customGamesModified = true; excludedAppsModified = true; markPending("Reset custom game & excluded app lists — click Apply Changes") }
-    @objc private func onRefreshClicked() { app.forceRefreshSync(fullTelemetry: true); refreshFromContext(forceReload: true); lblApplyStatus.stringValue = "Telemetry refreshed from mouse"; lblApplyStatus.textColor = Self.textSecondary }
+    @objc private func onClearGamesClicked() { stagedCustomGames.removeAll(); stagedExcludedApps.removeAll(); customGamesModified = true; excludedAppsModified = true; markPending("Custom game rules cleared — click Apply to save") }
+    @objc private func onRefreshClicked() { app.forceRefreshSync(fullTelemetry: true); refreshFromContext(forceReload: true); lblApplyStatus.stringValue = "Updated from device"; lblApplyStatus.textColor = Self.textSecondary }
 
     @objc private func onDefaultsClicked() {
         isPopulating = true
@@ -603,15 +627,15 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         for i in 0..<5 { txtStages[i].stringValue = "\(Self.defStages[i])" }
         selectedStageIndex = 2; updateStageHighlights(); txtActiveDpi.stringValue = "1600"; sldActiveDpi.integerValue = 1600; activeDpiEdited = true; stagesEdited = true
         popThumbMode.selectItem(at: 2); chkThumbReverse.state = .off; popTiltMode.selectItem(at: 0); chkTiltReverse.state = .off
-        popIdleMinutes.selectItem(at: 0); popLowBatPct.selectItem(at: 2); popChromaEffect.selectItem(at: 1); colorWell.color = Self.razerGreen
+        popIdleMinutes.selectItem(at: 0); popLowBatPct.selectItem(at: 2); popChromaEffect.selectItem(at: 1); colorWell.color = NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1)
         sldBrightness.integerValue = 100; lblBrightnessVal.stringValue = "100%"; chkLowBatRedRgb.state = .on; chromaEdited = true
         chkAutoStart.state = .off; chkStartMinimized.state = .on; popRefreshInterval.selectItem(at: 1)
-        isPopulating = false; markPending("Defaults loaded — click Apply Changes to write to mouse")
+        isPopulating = false; markPending("Defaults loaded — click Apply to write to device")
     }
 
     @objc private func onApplyClicked() {
         window?.makeFirstResponder(nil); btnApply.isEnabled = false
-        lblApplyStatus.stringValue = "Applying settings to mouse..."; lblApplyStatus.textColor = Self.accentCyan
+        lblApplyStatus.stringValue = "Applying settings…"; lblApplyStatus.textColor = Self.textSecondary
 
         let prev = app.currentStatus
         let syncMon = chkSyncMonitor.state == .on, boost = chkGameBoost.state == .on, notifyOn = chkNotifyBoostOn.state == .on, notifyOff = chkNotifyBoostOff.state == .on
@@ -650,8 +674,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
                 self.hasPendingChanges = false; self.activeDpiEdited = false; self.stagesEdited = false; self.chromaEdited = false; self.customGamesModified = false; self.excludedAppsModified = false
                 self.app.applyPolledStatus(fresh); self.refreshFromContext(forceReload: true); self.btnApply.isEnabled = true
                 let bt = fresh?.isBluetooth == true
-                self.lblApplyStatus.stringValue = bt ? "App preferences saved (use 2.4GHz or USB-C to write hardware settings)" : "All settings applied and saved"
-                self.lblApplyStatus.textColor = bt ? Self.accentAmber : Self.razerGreen
+                self.lblApplyStatus.stringValue = bt ? "Preferences saved (connect via 2.4 GHz or USB-C to write hardware settings)" : "Settings applied"
+                self.lblApplyStatus.textColor = bt ? Self.statusWarn : Self.statusGood
             }
         }
     }
@@ -660,33 +684,36 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
         isPopulating = true; defer { isPopulating = false }
         let st = app.currentStatus
         let active = app.isGameBoostActive
-        lblGameModePill.stringValue = active ? (app.manualGameBoostEnabled ? "GAME MODE: MANUAL" : "GAME MODE: AUTO") : "GAME MODE: OFF"
-        lblGameModePill.textColor = active ? .black : Self.textSecondary
-        lblGameModePill.backgroundColor = active ? Self.accentMagenta : NSColor(srgbRed: 36/255, green: 40/255, blue: 48/255, alpha: 1)
-        btnManualGameMode.title = app.manualGameBoostEnabled ? "Manual: ON" : "Manual: OFF"
-        btnManualGameMode.layer?.backgroundColor = app.manualGameBoostEnabled ? Self.accentMagenta.cgColor : Self.ctrlBg
-        btnManualGameMode.layer?.borderColor = app.manualGameBoostEnabled ? Self.accentMagenta.cgColor : Self.ctrlBorder
-        btnManualGameMode.contentTintColor = app.manualGameBoostEnabled ? .black : Self.textPrimary
+        let pillTitle = active ? (app.manualGameBoostEnabled ? "● Game Mode · Manual" : "● Game Mode · Auto") : "● Game Mode · Off"
+        let pillAttr = NSMutableAttributedString(string: pillTitle, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: active ? Self.textPrimary : Self.textSecondary])
+        pillAttr.addAttribute(.foregroundColor, value: active ? Self.statusGood : Self.textMuted, range: NSRange(location: 0, length: 1))
+        let ps = NSMutableParagraphStyle(); ps.alignment = .center
+        pillAttr.addAttribute(.paragraphStyle, value: ps, range: NSRange(location: 0, length: pillAttr.length))
+        btnGameModePill.title = pillTitle; btnGameModePill.attributedTitle = pillAttr
+        btnGameModePill.layer?.borderColor = (active ? NSColor(srgbRed: 48/255, green: 92/255, blue: 58/255, alpha: 1) : Self.ctrlBorderCol).cgColor
 
-        lblGameBoostStatus.stringValue = app.manualGameBoostEnabled ? "Game Mode: ACTIVE (Manual 1000 Hz)"
-            : !app.autoGameBoostEnabled ? "Game Mode: Auto Off (Standby)"
-            : (active && app.activeGameName != nil) ? "Game Mode: ACTIVE (Auto — \(app.activeGameName!))"
-            : "Game Mode: Standby (\(app.desktopPollingRate) Hz → 1000 Hz)"
-        lblGameBoostStatus.textColor = active ? Self.accentMagenta : (app.autoGameBoostEnabled ? Self.razerGreen : Self.textSecondary)
-        lblLastChargedCard.stringValue = "Last Charged: \(app.lastChargedTime.isEmpty ? "Not recorded yet" : app.lastChargedTime)"
+        let manOn = app.manualGameBoostEnabled
+        styleBtn(btnManualGameMode, title: manOn ? "Manual: On" : "Manual: Off", bg: manOn ? Self.activePillBg : Self.ctrlBgCol, border: manOn ? Self.activePillBg : Self.ctrlBorderCol, fg: manOn ? Self.activePillFg : Self.textPrimary)
+
+        lblGameBoostStatus.stringValue = manOn ? "Active · Manual (1000 Hz)"
+            : !app.autoGameBoostEnabled ? "Automatic mode disabled"
+            : (active && app.activeGameName != nil) ? "Active · \(app.activeGameName!) (1000 Hz)"
+            : "Standby · \(app.desktopPollingRate) Hz desktop / 1000 Hz game"
+        lblGameBoostStatus.textColor = active ? Self.statusGood : Self.textSecondary
+        lblLastChargedCard.stringValue = "Last charged · \(app.lastChargedTime.isEmpty ? "—" : app.lastChargedTime)"
 
         if let st = st {
             lblDeviceTitle.stringValue = st.deviceName
-            lblConnectionBadge.stringValue = st.isBluetooth ? "Bluetooth LE (HOGP)  •  Onboard Profile Active" : String(format: "%@  •  PID_%04X  •  FW %@", st.connectionMode, st.productId, st.firmwareVersion)
+            lblConnectionBadge.stringValue = st.isBluetooth ? "Bluetooth LE · Onboard profile" : String(format: "%@ · Firmware %@", st.connectionMode, st.firmwareVersion)
             let p = app.displayedBatteryPercent
             batteryBar.percent = p; batteryBar.isCharging = st.isCharging; lblBatteryBig.stringValue = "\(p)%"
-            lblBatteryBig.textColor = st.isCharging ? Self.accentCyan : (p <= 15 ? NSColor(srgbRed: 1, green: 80/255, blue: 80/255, alpha: 1) : Self.razerGreen)
-            lblBatterySub.stringValue = st.isBluetooth ? "Bluetooth Battery Service  •  ~125 Hz BLE"
-                : "\((!st.isAwake && st.batteryRaw == 0) ? "Sleeping (Idle)" : (st.isCharging ? "Charging" : "Discharging"))\(st.batteryMillivolts > 0 ? String(format: "  •  %.2f V (%d mV)", Double(st.batteryMillivolts) / 1000.0, st.batteryMillivolts) : "")  •  Raw \(st.batteryRaw)/255"
+            lblBatteryBig.textColor = st.isCharging ? Self.statusGood : (p <= 15 ? Self.statusErr : Self.textPrimary)
+            lblBatterySub.stringValue = st.isBluetooth ? "Bluetooth Battery Service"
+                : "\((!st.isAwake && st.batteryRaw == 0) ? "Sleeping" : (st.isCharging ? "Charging" : "Discharging"))\(st.batteryMillivolts > 0 ? String(format: " · %.2f V", Double(st.batteryMillivolts) / 1000.0) : "")"
         } else {
-            lblDeviceTitle.stringValue = "Razer Pro Click V2 (Disconnected)"
-            lblConnectionBadge.stringValue = "Connect via 2.4GHz USB receiver, USB-C cable, or Bluetooth LE"
-            lblBatteryBig.stringValue = "--%"; lblBatterySub.stringValue = "Device not found"; batteryBar.percent = 0
+            lblDeviceTitle.stringValue = "Razer Pro Click V2"
+            lblConnectionBadge.stringValue = "Disconnected · Connect via 2.4 GHz, USB-C, or Bluetooth"
+            lblBatteryBig.stringValue = "--%"; lblBatteryBig.textColor = Self.textSecondary; lblBatterySub.stringValue = "No device detected"; batteryBar.percent = 0
         }
 
         if !forceReload && hasPendingChanges { return }
@@ -880,7 +907,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showGameBoostToast(activated: Bool, gameName: String?) {
         if (activated && !notifyGameBoostOn) || (!activated && !notifyGameBoostOff) { return }
-        GameBoostToastBanner.show(title: activated ? "Game Boost ON • 1000 Hz" : "Game Boost OFF • \(desktopPollingRate) Hz", subtitle: activated ? "Active game: \(gameName ?? "Game")" : "Restored desktop polling rate", activated: activated)
+        GameBoostToastBanner.show(title: activated ? "Game Mode · 1000 Hz" : "Desktop Mode · \(desktopPollingRate) Hz", subtitle: activated ? "Active: \(gameName ?? "Game")" : "Standard polling rate restored", activated: activated)
     }
 
     private func evaluateGameAndDisplay(app: NSRunningApplication?, checkDisplay: Bool) {

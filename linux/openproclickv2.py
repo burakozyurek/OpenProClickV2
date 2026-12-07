@@ -326,12 +326,20 @@ def run_gui():
 
     cfg = load_config()
     root = tk.Tk()
-    root.title("Razer Pro Click V2 — Hardware Control Center (Linux)")
-    root.geometry("880x708")
-    root.configure(bg="#101216")
+    root.title("OpenProClickV2")
+    root.geometry("860x696")
+    root.configure(bg="#141517")
     root.resizable(False, False)
 
-    icon_refs, script_dir = [], os.path.dirname(os.path.abspath(__file__))
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+        style.configure("TCombobox", fieldbackground="#23262B", background="#23262B", foreground="#ECEEF2", bordercolor="#31353C", arrowcolor="#8E95A0")
+        style.map("TCombobox", fieldbackground=[("readonly", "#23262B")], foreground=[("readonly", "#ECEEF2")], selectbackground=[("readonly", "#23262B")], selectforeground=[("readonly", "#ECEEF2")])
+    except Exception:
+        pass
+
+    icon_refs, header_icon, script_dir = [], None, os.path.dirname(os.path.abspath(__file__))
     for d in (os.path.join(script_dir, "..", "assets", "icons"), os.path.join(script_dir, "icons"), os.path.expanduser("~/.local/share/openproclickv2/icons")):
         for sz in (64, 32, 16):
             p = os.path.join(d, f"icon-{sz}.png")
@@ -340,6 +348,12 @@ def run_gui():
                     icon_refs.append(tk.PhotoImage(file=p))
                 except Exception:
                     pass
+        p40 = os.path.join(d, "icon-32.png")
+        if os.path.exists(p40) and header_icon is None:
+            try:
+                header_icon = tk.PhotoImage(file=p40)
+            except Exception:
+                pass
         if icon_refs:
             root.iconphoto(True, *icon_refs)
             break
@@ -347,11 +361,14 @@ def run_gui():
     state = {"status": None, "boost_active": False, "color": cfg["chroma_color"], "poll": cfg["desktop_polling_rate"], "stage": 3}
 
     def card(x, y, w, h):
-        f = tk.Frame(root, bg="#191C22", highlightbackground="#2E333D", highlightthickness=1)
+        f = tk.Frame(root, bg="#1B1D20", highlightbackground="#272A2F", highlightthickness=1)
         f.place(x=x, y=y, width=w, height=h)
         return f
 
-    def lbl(p, text, x, y, w=None, h=None, fg="#969DAA", bg="#191C22", font=("Sans", 9), anchor="w"):
+    def div(p, x, y, w, h):
+        tk.Frame(p, bg="#25282E").place(x=x, y=y, width=w, height=h)
+
+    def lbl(p, text, x, y, w=None, h=None, fg="#8E95A0", bg="#1B1D20", font=("Sans", 9), anchor="w"):
         wgt = tk.Label(p, text=text, fg=fg, bg=bg, font=font, anchor=anchor)
         kw = {"x": x, "y": y}
         if w: kw["width"] = w
@@ -359,13 +376,13 @@ def run_gui():
         wgt.place(**kw)
         return wgt
 
-    def chk(p, text, var, x, y, fg="#F0F2F5"):
-        w = tk.Checkbutton(p, text=text, variable=var, fg=fg, bg="#191C22", selectcolor="#242830", activebackground="#191C22")
+    def chk(p, text, var, x, y, fg="#ECEEF2"):
+        w = tk.Checkbutton(p, text=text, variable=var, fg=fg, bg="#1B1D20", selectcolor="#23262B", activebackground="#1B1D20", activeforeground=fg, highlightthickness=0, bd=0, font=("Sans", 9))
         w.place(x=x, y=y)
         return w
 
-    def btn(p, text, cmd, x, y, w, h, bg="#282D37", fg="#F0F2F5", font=("Sans", 8, "bold")):
-        b = tk.Button(p, text=text, command=cmd, bg=bg, fg=fg, relief="flat", font=font)
+    def btn(p, text, cmd, x, y, w, h, bg="#23262B", fg="#ECEEF2", font=("Sans", 9)):
+        b = tk.Button(p, text=text, command=cmd, bg=bg, fg=fg, activebackground=bg, activeforeground=fg, relief="flat", bd=0, highlightbackground="#31353C", highlightthickness=1, font=font, cursor="hand2")
         b.place(x=x, y=y, width=w, height=h)
         return b
 
@@ -375,70 +392,77 @@ def run_gui():
         c.place(x=x, y=y, width=w, height=28)
         return c
 
-    # 1. HERO HEADER
-    hero = card(16, 14, 848, 102)
-    lbl_title = lbl(hero, "Razer Pro Click V2", 16, 10, 240, 28, "#44D62C", font=("Sans", 15, "bold"))
-    lbl_game_pill = lbl(hero, "GAME MODE: OFF", 264, 14, 150, 22, "#969DAA", bg="#242830", font=("Sans", 8, "bold"), anchor="center")
-    lbl_conn = lbl(hero, "2.4GHz Wireless  •  FW v1.00", 16, 40, 380, 20)
-    lbl_sub = lbl(hero, "Reading telemetry...", 410, 12, 306, 20, "#F0F2F5", anchor="e")
-    lbl_charged = lbl(hero, "Last Charged: --", 410, 40, 306, 20, anchor="e")
-    lbl_pct = lbl(hero, "--%", 720, 10, 112, 46, "#44D62C", font=("Sans", 22, "bold"), anchor="e")
-    bat_bar_bg = tk.Frame(hero, bg="#262B34")
-    bat_bar_bg.place(x=16, y=74, width=816, height=12)
-    bat_bar_fg = tk.Frame(bat_bar_bg, bg="#44D62C")
-    bat_bar_fg.place(x=0, y=0, width=0, height=12)
+    # 1. HEADER
+    hero = card(20, 18, 820, 88)
+    hx = 18
+    if header_icon is not None:
+        tk.Label(hero, image=header_icon, bg="#1B1D20").place(x=18, y=18, width=36, height=36)
+        hx = 66
+    lbl_title = lbl(hero, "Razer Pro Click V2", hx, 14, 236, 24, "#ECEEF2", font=("Sans", 13, "bold"))
+    lbl_conn = lbl(hero, "2.4 GHz Wireless · Firmware v1.00", hx, 40, 380, 18)
+    lbl_sub = lbl(hero, "Reading status…", 462, 16, 238, 18, "#8E95A0", anchor="e")
+    lbl_charged = lbl(hero, "Last charged · —", 462, 40, 238, 18, "#686F7A", anchor="e")
+    lbl_pct = lbl(hero, "--%", 706, 12, 96, 44, "#ECEEF2", font=("Sans", 20, "bold"), anchor="e")
+    bat_bar_bg = tk.Frame(hero, bg="#282C32")
+    bat_bar_bg.place(x=18, y=72, width=784, height=4)
+    bat_bar_fg = tk.Frame(bat_bar_bg, bg="#2EA043")
+    bat_bar_fg.place(x=0, y=0, width=0, height=4)
 
-    # 2A. POLLING RATE & GAME BOOST
-    c_poll = card(16, 128, 418, 226)
-    lbl(c_poll, "POLLING RATE & GAME BOOST", 16, 12, fg="#44D62C", font=("Sans", 9, "bold"))
+    # 2A. POLLING & GAME MODE
+    c_poll = card(20, 120, 403, 224)
+    lbl(c_poll, "Polling & Game Mode", 18, 14, fg="#8E95A0", font=("Sans", 9, "bold"))
     poll_btns = {}
 
     def select_poll(r):
         state["poll"] = r
         var_sync.set(False)
         for hz, b in poll_btns.items():
-            b.configure(bg="#44D62C" if hz == r else "#242830", fg="#000000" if hz == r else "#F0F2F5")
+            on = (hz == r)
+            b.configure(bg="#E8EAEE" if on else "#23262B", fg="#141517" if on else "#ECEEF2", highlightbackground="#E8EAEE" if on else "#31353C")
 
     for i, hz in enumerate((125, 250, 500, 1000)):
-        poll_btns[hz] = btn(c_poll, f"{hz} Hz", lambda h=hz: select_poll(h), 16 + i * 98, 36, 92, 32, "#242830", font=("Sans", 9, "bold"))
+        poll_btns[hz] = btn(c_poll, f"{hz} Hz", lambda h=hz: select_poll(h), 18 + i * 93, 39, 86, 30, font=("Sans", 9, "bold"))
 
     disp_hz = detect_display_refresh_hz()
     var_sync, var_boost = tk.BooleanVar(value=cfg["sync_display"]), tk.BooleanVar(value=cfg["game_boost"])
     var_notify_on, var_notify_off = tk.BooleanVar(value=cfg.get("notify_boost_on", True)), tk.BooleanVar(value=cfg.get("notify_boost_off", True))
-    chk(c_poll, f"Sync Desktop Rate with Display ({disp_hz} Hz -> {closest_supported_rate(disp_hz)} Hz)", var_sync, 14, 78)
-    chk(c_poll, "Auto-Boost to 1000 Hz in Games (Desktop Apps Excluded)", var_boost, 14, 103)
-    chk(c_poll, "Notify When Activated", var_notify_on, 14, 128, "#969DAA")
-    chk(c_poll, "Notify When Disabled", var_notify_off, 212, 128, "#969DAA")
-    lbl_boost = lbl(c_poll, "Game Mode: Standby", 16, 156, 250, 20, "#44D62C", font=("Sans", 9, "bold"))
+    chk(c_poll, f"Match display refresh ({disp_hz} Hz → {closest_supported_rate(disp_hz)} Hz)", var_sync, 16, 81)
+    chk(c_poll, "Automatic 1000 Hz in games", var_boost, 16, 105)
+    chk(c_poll, "Notify on start", var_notify_on, 16, 129, "#8E95A0")
+    chk(c_poll, "Notify on exit", var_notify_off, 196, 129, "#8E95A0")
+    div(c_poll, 18, 155, 367, 1)
+    lbl_boost = lbl(c_poll, "Standby · 250 Hz", 18, 163, 248, 20, "#8E95A0")
 
     def update_game_mode_ui(active, game_name=""):
         manual = cfg.get("manual_game_boost", False)
-        lbl_game_pill.configure(text=("GAME MODE: MANUAL" if manual else "GAME MODE: AUTO") if active else "GAME MODE: OFF", bg="#E65AFF" if active else "#242830", fg="#000000" if active else "#969DAA")
-        btn_manual.configure(text="Manual: ON" if manual else "Manual: OFF", bg="#E65AFF" if manual else "#282D37", fg="#000000" if manual else "#F0F2F5")
+        pill_txt = ("● Game Mode · Manual" if manual else "● Game Mode · Auto") if active else "● Game Mode · Off"
+        btn_game_pill.configure(text=pill_txt, fg="#32C759" if active else "#8E95A0", highlightbackground="#305C3A" if active else "#31353C")
+        btn_manual.configure(text="Manual: On" if manual else "Manual: Off", bg="#E8EAEE" if manual else "#23262B", fg="#141517" if manual else "#ECEEF2", highlightbackground="#E8EAEE" if manual else "#31353C")
         if manual:
-            lbl_boost.configure(text="Game Mode: ACTIVE (Manual 1000 Hz)", fg="#E65AFF")
+            lbl_boost.configure(text="Active · Manual (1000 Hz)", fg="#32C759")
         elif not cfg.get("game_boost", True):
-            lbl_boost.configure(text="Game Mode: Auto Off (Standby)", fg="#969DAA")
+            lbl_boost.configure(text="Automatic mode disabled", fg="#8E95A0")
         elif active:
-            lbl_boost.configure(text=f"Game Mode: ACTIVE (Auto — {game_name})", fg="#E65AFF")
+            lbl_boost.configure(text=f"Active · {game_name} (1000 Hz)", fg="#32C759")
         else:
-            lbl_boost.configure(text=f"Game Mode: Standby ({cfg['desktop_polling_rate']} Hz -> 1000 Hz)", fg="#44D62C")
+            lbl_boost.configure(text=f"Standby · {cfg['desktop_polling_rate']} Hz desktop / 1000 Hz game", fg="#8E95A0")
 
     def toggle_manual_game_mode():
         cfg["manual_game_boost"] = not cfg.get("manual_game_boost", False)
         save_config(cfg)
         if cfg["manual_game_boost"] and not state["boost_active"]:
-            state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000); send_boost_notify(True, "Manual Mode")
+            state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000); send_boost_notify(True, "Manual")
         elif not cfg["manual_game_boost"] and state["boost_active"]:
             g = detect_active_linux_game(cfg.get("custom_games", []), cfg.get("excluded_apps", [])) if cfg.get("game_boost", True) else None
             if not g:
                 state["boost_active"] = False; RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"]); send_boost_notify(False)
         update_game_mode_ui(state["boost_active"], "Manual" if cfg["manual_game_boost"] else "")
 
-    btn_manual = btn(c_poll, "Manual: OFF", toggle_manual_game_mode, 278, 152, 124, 24)
+    btn_game_pill = btn(hero, "● Game Mode · Off", toggle_manual_game_mode, hx + 240, 16, 146, 22, "#23262B", "#8E95A0", ("Sans", 8))
+    btn_manual = btn(c_poll, "Manual: Off", toggle_manual_game_mode, 275, 161, 110, 24, font=("Sans", 8))
 
     def pick_exe(is_exclude):
-        p = filedialog.askopenfilename(title="Select Desktop App to Exclude from Game Boost" if is_exclude else "Select Game Executable")
+        p = filedialog.askopenfilename(title="Select App to Exclude from Game Mode" if is_exclude else "Select Game Executable")
         if not p:
             return
         nm = os.path.basename(p)
@@ -446,18 +470,19 @@ def run_gui():
         if nm not in cfg[dst]: cfg[dst].append(nm)
         if nm in cfg[other]: cfg[other].remove(nm)
 
-    btn(c_poll, "+ Add Game", lambda: pick_exe(False), 16, 184, 124, 28)
-    btn(c_poll, "Exclude App", lambda: pick_exe(True), 147, 184, 124, 28)
-    btn(c_poll, "Reset Lists", lambda: (cfg["custom_games"].clear(), cfg["excluded_apps"].clear()), 278, 184, 124, 28)
+    btn(c_poll, "Add game…", lambda: pick_exe(False), 18, 190, 117, 24, font=("Sans", 8))
+    btn(c_poll, "Exclude app…", lambda: pick_exe(True), 143, 190, 117, 24, font=("Sans", 8))
+    btn(c_poll, "Reset rules", lambda: (cfg["custom_games"].clear(), cfg["excluded_apps"].clear()), 268, 190, 117, 24, font=("Sans", 8))
 
-    # 2B. DPI SENSITIVITY & STAGES
-    c_dpi = card(446, 128, 418, 226)
-    lbl(c_dpi, "DPI SENSITIVITY & ONBOARD STAGES", 16, 12, fg="#44D62C", font=("Sans", 9, "bold"))
-    lbl(c_dpi, "Active Sensitivity (100 – 30,000 DPI):", 16, 42)
+    # 2B. SENSITIVITY
+    c_dpi = card(437, 120, 403, 224)
+    lbl(c_dpi, "Sensitivity", 18, 14, fg="#8E95A0", font=("Sans", 9, "bold"))
+    lbl(c_dpi, "Active DPI", 18, 43, fg="#ECEEF2")
     var_dpi = tk.IntVar(value=1600)
-    tk.Entry(c_dpi, textvariable=var_dpi, bg="#242830", fg="#F0F2F5", justify="center", relief="flat").place(x=312, y=39, width=90, height=26)
-    tk.Scale(c_dpi, from_=100, to=30000, resolution=50, orient="horizontal", variable=var_dpi, showvalue=False, bg="#191C22", fg="#F0F2F5", troughcolor="#242830", highlightthickness=0).place(x=16, y=76, width=386)
-    lbl(c_dpi, "Onboard Hardware Stages (click stage to activate):", 16, 114)
+    tk.Entry(c_dpi, textvariable=var_dpi, bg="#23262B", fg="#ECEEF2", insertbackground="#ECEEF2", justify="center", relief="flat", highlightbackground="#31353C", highlightthickness=1).place(x=301, y=39, width=84, height=28)
+    tk.Scale(c_dpi, from_=100, to=30000, resolution=50, orient="horizontal", variable=var_dpi, showvalue=False, bg="#1B1D20", fg="#ECEEF2", troughcolor="#2B2F36", activebackground="#2EA043", highlightthickness=0, bd=0).place(x=18, y=79, width=367)
+    div(c_dpi, 18, 112, 367, 1)
+    lbl(c_dpi, "Onboard stages", 18, 121)
 
     stage_btns, stage_vars = [], [tk.IntVar(value=v) for v in DEFAULT_STAGES]
 
@@ -465,73 +490,80 @@ def run_gui():
         state["stage"] = idx_one
         var_dpi.set(stage_vars[idx_one - 1].get())
         for j, sb in enumerate(stage_btns):
-            sb.configure(bg="#44D62C" if (j + 1) == idx_one else "#242830", fg="#000000" if (j + 1) == idx_one else "#969DAA")
+            on = (j + 1) == idx_one
+            sb.configure(bg="#E8EAEE" if on else "#23262B", fg="#141517" if on else "#8E95A0", highlightbackground="#E8EAEE" if on else "#31353C")
 
     for i in range(5):
-        stage_btns.append(btn(c_dpi, f"Stage {i + 1}", lambda k=i + 1: select_stage(k), 16 + i * 78, 140, 74, 28, "#242830"))
-        tk.Entry(c_dpi, textvariable=stage_vars[i], bg="#242830", fg="#F0F2F5", justify="center", relief="flat").place(x=16 + i * 78, y=176, width=74, height=28)
+        sx = 18 + i * 75
+        stage_btns.append(btn(c_dpi, str(i + 1), lambda k=i + 1: select_stage(k), sx, 147, 67, 26, font=("Sans", 9, "bold")))
+        tk.Entry(c_dpi, textvariable=stage_vars[i], bg="#23262B", fg="#ECEEF2", insertbackground="#ECEEF2", justify="center", relief="flat", highlightbackground="#31353C", highlightthickness=1).place(x=sx, y=179, width=67, height=28)
     select_stage(3)
 
-    # 3. BUTTON REMAPPING
-    c_btn = card(16, 366, 848, 106)
-    lbl(c_btn, "ONBOARD HARDWARE BUTTON REMAPPING (STORED IN MOUSE FLASH)", 16, 12, fg="#44D62C", font=("Sans", 9, "bold"))
-    lbl(c_btn, "Thumb Side Buttons (Buttons 4 & 5)", 16, 38, fg="#F0F2F5")
+    # 3. BUTTONS
+    c_btn = card(20, 358, 820, 104)
+    lbl(c_btn, "Buttons", 18, 14, fg="#8E95A0", font=("Sans", 9, "bold"))
+    lbl(c_btn, "Thumb buttons", 18, 38, fg="#ECEEF2")
     var_thumb_rev, var_tilt_rev = tk.BooleanVar(value=False), tk.BooleanVar(value=False)
-    chk(c_btn, "Reverse", var_thumb_rev, 330, 36, "#969DAA")
-    cmb_thumb = cmb(c_btn, BUTTON_LABELS, 2, 16, 62, 392)
-    lbl(c_btn, "Scroll Wheel Tilt (Left & Right Tilt)", 440, 38, fg="#F0F2F5")
-    chk(c_btn, "Reverse", var_tilt_rev, 754, 36, "#969DAA")
-    cmb_tilt = cmb(c_btn, BUTTON_LABELS, 0, 440, 62, 392)
+    chk(c_btn, "Invert", var_thumb_rev, 326, 36, "#8E95A0")
+    cmb_thumb = cmb(c_btn, BUTTON_LABELS, 2, 18, 62, 374)
+    div(c_btn, 410, 38, 1, 50)
+    lbl(c_btn, "Scroll wheel tilt", 428, 38, fg="#ECEEF2")
+    chk(c_btn, "Invert", var_tilt_rev, 736, 36, "#8E95A0")
+    cmb_tilt = cmb(c_btn, BUTTON_LABELS, 0, 428, 62, 374)
 
-    # 4A. CHROMA LIGHTING
-    c_rgb = card(16, 484, 418, 158)
-    lbl(c_rgb, "CHROMA UNDERGLOW LIGHTING", 16, 12, fg="#44D62C", font=("Sans", 9, "bold"))
-    lbl(c_rgb, "Effect:", 16, 42)
-    cmb_rgb = cmb(c_rgb, ["Off (Battery Saver)", "Spectrum Cycling", "Wave", "Static Color", "Breathing Color"], cfg["chroma_effect"], 76, 39, 232)
-    btn_col = btn(c_rgb, "Color", lambda: None, 316, 39, 86, 28, state["color"], "#000000")
-    btn_col.configure(command=lambda: (lambda c: (state.__setitem__("color", c), btn_col.configure(bg=c)) if c else None)(colorchooser.askcolor(color=state["color"])[1]))
-    lbl(c_rgb, "Brightness:", 16, 82)
+    # 4A. LIGHTING
+    c_rgb = card(20, 476, 403, 154)
+    lbl(c_rgb, "Lighting", 18, 14, fg="#8E95A0", font=("Sans", 9, "bold"))
+    lbl(c_rgb, "Effect", 18, 43)
+    cmb_rgb = cmb(c_rgb, ["Off", "Spectrum Cycling", "Wave", "Static Color", "Breathing"], cfg["chroma_effect"], 84, 39, 217)
+    btn_col = btn(c_rgb, "● Color", lambda: None, 309, 39, 76, 28, "#23262B", state["color"], ("Sans", 9))
+    btn_col.configure(command=lambda: (lambda c: (state.__setitem__("color", c), btn_col.configure(fg=c)) if c else None)(colorchooser.askcolor(color=state["color"])[1]))
+    lbl(c_rgb, "Brightness", 18, 81)
     var_bright, var_low_red = tk.IntVar(value=cfg["chroma_brightness"]), tk.BooleanVar(value=cfg["low_bat_red_rgb"])
-    tk.Scale(c_rgb, from_=0, to=100, orient="horizontal", variable=var_bright, bg="#191C22", fg="#F0F2F5", troughcolor="#242830", highlightthickness=0).place(x=96, y=68, width=306)
-    chk(c_rgb, "Red RGB Alert When Below Low-Battery Threshold", var_low_red, 14, 118)
+    tk.Scale(c_rgb, from_=0, to=100, orient="horizontal", variable=var_bright, showvalue=False, bg="#1B1D20", fg="#ECEEF2", troughcolor="#2B2F36", highlightthickness=0, bd=0).place(x=90, y=82, width=249)
+    lbl_bright_val = lbl(c_rgb, f"{cfg['chroma_brightness']}%", 341, 81, 44, 20, "#ECEEF2", anchor="e")
+    var_bright.trace_add("write", lambda *_: lbl_bright_val.configure(text=f"{var_bright.get()}%"))
+    chk(c_rgb, "Red alert on low battery", var_low_red, 16, 115)
 
-    # 4B. POWER SAVING & STARTUP
-    c_pwr = card(446, 484, 418, 158)
-    lbl(c_pwr, "POWER SAVING & STARTUP", 16, 12, fg="#44D62C", font=("Sans", 9, "bold"))
-    lbl(c_pwr, "Idle Sleep:", 16, 42)
-    cmb_idle = cmb(c_pwr, ["1 min", "2 min", "3 min", "5 min", "10 min", "15 min"], 0, 92, 39, 104)
-    lbl(c_pwr, "Low Bat:", 214, 42)
-    cmb_low = cmb(c_pwr, ["5%", "10%", "15%", "20%", "25%", "30%"], 2, 284, 39, 118)
-    lbl(c_pwr, "Telemetry Poll:", 16, 82)
-    cmb_ref = cmb(c_pwr, ["Every 10 Seconds", "Every 30 Seconds", "Every 1 Minute", "Every 5 Minutes"], 1, 122, 79, 280)
+    # 4B. POWER & STARTUP
+    c_pwr = card(437, 476, 403, 154)
+    lbl(c_pwr, "Power & Startup", 18, 14, fg="#8E95A0", font=("Sans", 9, "bold"))
+    lbl(c_pwr, "Sleep after", 18, 43)
+    cmb_idle = cmb(c_pwr, ["1 min", "2 min", "3 min", "5 min", "10 min", "15 min"], 0, 92, 39, 98)
+    lbl(c_pwr, "Low battery", 206, 43)
+    cmb_low = cmb(c_pwr, ["5%", "10%", "15%", "20%", "25%", "30%"], 2, 293, 39, 92)
+    lbl(c_pwr, "Poll every", 18, 81)
+    cmb_ref = cmb(c_pwr, ["10 seconds", "30 seconds", "1 minute", "5 minutes"], 1, 92, 77, 293)
     var_autostart = tk.BooleanVar(value=os.path.exists(AUTOSTART_DESKTOP))
-    chk(c_pwr, "Start Automatically on Login (~/.config/autostart)", var_autostart, 14, 118)
+    chk(c_pwr, "Launch at login", var_autostart, 16, 115)
 
-    # 5. BOTTOM ACTION BAR
-    lbl_apply = lbl(root, "Synced with mouse", 132, 662, 465, 24, bg="#101216")
+    # 5. FOOTER BAR
+    lbl_apply = lbl(root, "Up to date", 124, 650, 475, 22, fg="#686F7A", bg="#141517")
 
     def refresh_ui():
         st = RazerLinuxHid.get_status(state["status"])
         state["status"] = st
-        lbl_charged.configure(text=f"Last Charged: {cfg['last_charged_time'] or 'Not recorded yet'}")
+        lbl_charged.configure(text=f"Last charged · {cfg['last_charged_time'] or '—'}")
         if not st:
-            lbl_title.configure(text="Razer Pro Click V2 (Disconnected)")
-            lbl_conn.configure(text="Connect via 2.4GHz receiver, USB-C cable, or Bluetooth LE")
-            lbl_sub.configure(text="Device not found")
-            lbl_pct.configure(text="--%")
-            bat_bar_fg.place(x=0, y=0, width=0, height=12)
+            lbl_title.configure(text="Razer Pro Click V2")
+            lbl_conn.configure(text="Disconnected · Connect via 2.4 GHz, USB-C, or Bluetooth")
+            lbl_sub.configure(text="No device detected")
+            lbl_pct.configure(text="--%", fg="#8E95A0")
+            bat_bar_fg.place(x=0, y=0, width=0, height=4)
             return
         if st["is_charging"]:
             cfg["last_charged_time"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
             save_config(cfg)
-            lbl_charged.configure(text=f"Last Charged: {cfg['last_charged_time']}")
+            lbl_charged.configure(text=f"Last charged · {cfg['last_charged_time']}")
         pct = st["battery_percent"]
         lbl_title.configure(text=st["device_name"])
-        lbl_conn.configure(text=f"{st['connection_mode']}  •  FW {st['firmware']}")
-        lbl_pct.configure(text=f"{pct}%")
-        mv_txt = f"  •  {st['battery_mv'] / 1000.0:.2f} V ({st['battery_mv']} mV)" if st.get("battery_mv", 0) > 0 else ""
-        lbl_sub.configure(text=f"{'Charging' if st['is_charging'] else 'Discharging'}{mv_txt}  •  Raw {st['battery_raw']}/255")
-        bat_bar_fg.place(x=0, y=0, width=int(round(816 * max(0, min(100, pct)) / 100.0)), height=12)
+        lbl_conn.configure(text="Bluetooth LE · Onboard profile" if st["is_bluetooth"] else f"{st['connection_mode']} · Firmware {st['firmware']}")
+        lbl_pct.configure(text=f"{pct}%", fg="#32C759" if st["is_charging"] else ("#E5534B" if pct <= 15 else "#ECEEF2"))
+        mv_txt = f" · {st['battery_mv'] / 1000.0:.2f} V" if st.get("battery_mv", 0) > 0 else ""
+        lbl_sub.configure(text="Bluetooth Battery Service" if st["is_bluetooth"] else f"{'Charging' if st['is_charging'] else 'Discharging'}{mv_txt}")
+        bar_col = "#32C759" if st["is_charging"] else ("#E5534B" if pct <= 15 else ("#D99B26" if pct <= 30 else "#2EA043"))
+        bat_bar_fg.configure(bg=bar_col)
+        bat_bar_fg.place(x=0, y=0, width=int(round(784 * max(0, min(100, pct)) / 100.0)), height=4)
         var_dpi.set(st["dpi_x"])
         for i, v in enumerate(st["dpi_stages"][:5]):
             stage_vars[i].set(v)
@@ -565,7 +597,7 @@ def run_gui():
         RazerLinuxHid.set_chroma(cmb_rgb.current(), state["color"], var_bright.get())
         refresh_ui()
         bt = bool(state["status"] and state["status"]["is_bluetooth"])
-        lbl_apply.configure(text="Preferences saved (use 2.4GHz or USB-C to write hardware settings)" if bt else "All settings applied and saved", fg="#FFC332" if bt else "#44D62C")
+        lbl_apply.configure(text="Preferences saved (connect via 2.4 GHz or USB-C to write hardware settings)" if bt else "Settings applied", fg="#D99B26" if bt else "#32C759")
 
     def load_defaults():
         select_poll(250); var_sync.set(False); var_boost.set(True); var_notify_on.set(True); var_notify_off.set(True)
@@ -573,18 +605,19 @@ def run_gui():
         select_stage(3); var_dpi.set(1600)
         cmb_thumb.current(2); var_thumb_rev.set(False); cmb_tilt.current(0); var_tilt_rev.set(False)
         cmb_idle.current(0); cmb_low.current(2); cmb_rgb.current(1)
-        state["color"] = "#44D62C"; btn_col.configure(bg="#44D62C"); var_bright.set(100); var_low_red.set(True)
-        lbl_apply.configure(text="Defaults loaded — click Apply Changes to write to mouse", fg="#FFC332")
+        state["color"] = "#44D62C"; btn_col.configure(fg="#44D62C"); var_bright.set(100); var_low_red.set(True)
+        lbl_apply.configure(text="Defaults loaded — click Apply to write to device", fg="#D99B26")
 
-    btn(root, "Refresh", refresh_ui, 16, 656, 104, 36, font=("Sans", 9, "bold"))
-    btn(root, "Defaults", load_defaults, 610, 656, 114, 36, font=("Sans", 9, "bold"))
-    btn(root, "Apply Changes", apply_all, 732, 656, 132, 36, "#44D62C", "#000000", ("Sans", 9, "bold"))
+    btn(root, "Refresh", refresh_ui, 20, 644, 92, 34)
+    btn(root, "Reset", load_defaults, 614, 644, 96, 34)
+    btn_apply = btn(root, "Apply", apply_all, 720, 644, 120, 34, "#2EA043", "#FFFFFF", ("Sans", 9, "bold"))
+    btn_apply.configure(highlightbackground="#2EA043")
 
     def send_boost_notify(activated, game_name=""):
         if (activated and not cfg.get("notify_boost_on", True)) or (not activated and not cfg.get("notify_boost_off", True)):
             return
-        title = "Game Boost ON • 1000 Hz" if activated else f"Game Boost OFF • {cfg['desktop_polling_rate']} Hz"
-        body = f"Active game: {game_name}" if activated else "Restored desktop polling rate"
+        title = "Game Mode · 1000 Hz" if activated else f"Desktop Mode · {cfg['desktop_polling_rate']} Hz"
+        body = f"Active: {game_name}" if activated else "Standard polling rate restored"
         try:
             subprocess.Popen(["notify-send", "-t", "2500", title, body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:
