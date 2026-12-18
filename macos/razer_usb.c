@@ -30,11 +30,12 @@ static int search_int_prop(io_registry_entry_t e, CFStringRef key, int *out_val)
     return cf_to_int(ref, out_val);
 }
 
-static io_service_t find_best_usb_service(uint16_t *out_pid) {
-    *out_pid = 0;
+static CFAbsoluteTime g_stalled_wired_until = 0;
+
+static void find_usb_services(io_service_t *out_wired, uint16_t *out_wired_pid, io_service_t *out_wireless, uint16_t *out_wireless_pid) {
+    *out_wired = *out_wireless = IO_OBJECT_NULL;
+    *out_wired_pid = *out_wireless_pid = 0;
     const char *classes[2] = { kIOUSBDeviceClassName, "IOUSBHostDevice" };
-    io_service_t wireless_svc = IO_OBJECT_NULL;
-    uint16_t wireless_pid = 0;
 
     for (int c = 0; c < 2; c++) {
         CFMutableDictionaryRef match = IOServiceMatching(classes[c]);
@@ -46,27 +47,28 @@ static io_service_t find_best_usb_service(uint16_t *out_pid) {
             int vid = 0, pid = 0;
             if (get_int_prop(svc, CFSTR("idVendor"), &vid) && get_int_prop(svc, CFSTR("idProduct"), &pid) &&
                 vid == RAZER_VID && is_supported_pid(pid)) {
-                if (is_wired_pid(pid)) {
-                    if (wireless_svc != IO_OBJECT_NULL) IOObjectRelease(wireless_svc);
-                    IOObjectRelease(iter);
-                    *out_pid = (uint16_t)pid;
-                    return svc;
+                if (is_wired_pid(pid) && *out_wired == IO_OBJECT_NULL) {
+                    *out_wired = svc; *out_wired_pid = (uint16_t)pid; continue;
                 }
-                if (wireless_svc == IO_OBJECT_NULL) { wireless_svc = svc; wireless_pid = (uint16_t)pid; continue; }
+                if (!is_wired_pid(pid) && *out_wireless == IO_OBJECT_NULL) {
+                    *out_wireless = svc; *out_wireless_pid = (uint16_t)pid; continue;
+                }
             }
             IOObjectRelease(svc);
         }
         IOObjectRelease(iter);
-        if (wireless_svc != IO_OBJECT_NULL) { *out_pid = wireless_pid; return wireless_svc; }
+        if (*out_wired != IO_OBJECT_NULL || *out_wireless != IO_OBJECT_NULL) break;
     }
-    return IO_OBJECT_NULL;
 }
 
 uint16_t razer_mac_find_usb_pid(void) {
-    uint16_t pid = 0;
-    io_service_t svc = find_best_usb_service(&pid);
-    if (svc != IO_OBJECT_NULL) IOObjectRelease(svc);
-    return pid;
+    io_service_t wd = IO_OBJECT_NULL, wl = IO_OBJECT_NULL;
+    uint16_t wd_pid = 0, wl_pid = 0;
+    find_usb_services(&wd, &wd_pid, &wl, &wl_pid);
+    if (wd != IO_OBJECT_NULL) IOObjectRelease(wd);
+    if (wl != IO_OBJECT_NULL) IOObjectRelease(wl);
+    bool wired_ok = wd_pid != 0 && CFAbsoluteTimeGetCurrent() >= g_stalled_wired_until;
+    return wl_pid != 0 ? wl_pid : (wired_ok ? wd_pid : (wd_pid != 0 ? wd_pid : 0));
 }
 
 static int validate_response(const uint8_t req90[90], const uint8_t resp90[90]) {
@@ -109,14 +111,22 @@ static int transact_via_iousb(io_service_t service, const uint8_t req90[90], uin
 
     for (int attempt = 0; attempt < max_retries; attempt++) {
         memcpy(send_buf, req90, 90);
-        if (usb_hid_report(dev, false, send_buf, NULL) != kIOReturnSuccess) { usleep(40000); continue; }
-        usleep(75000);
+        CFAbsoluteTime t0 = CFAbsoluteTimeGetCurrent();
+        if (usb_hid_report(dev, false, send_buf, NULL) != kIOReturnSuccess) {
+            if (CFAbsoluteTimeGetCurrent() - t0 >= 0.4) break;
+            usleep(35000); continue;
+        }
+        usleep(65000);
         memset(resp90, 0, 90);
         UInt32 done = 0;
-        if (usb_hid_report(dev, true, resp90, &done) != kIOReturnSuccess || done < 90) { usleep(40000); continue; }
+        t0 = CFAbsoluteTimeGetCurrent();
+        if (usb_hid_report(dev, true, resp90, &done) != kIOReturnSuccess || done < 90) {
+            if (CFAbsoluteTimeGetCurrent() - t0 >= 0.4) break;
+            usleep(35000); continue;
+        }
         int v = validate_response(req90, resp90);
         if (v != 0) { result = v; break; }
-        usleep(50000);
+        usleep(45000);
     }
 
     if (opened) (*dev)->USBDeviceClose(dev);
@@ -145,38 +155,44 @@ static int transact_via_iohid_fallback(uint16_t *out_pid, const uint8_t req90[90
     devs = (IOHIDDeviceRef *)calloc((size_t)count, sizeof(IOHIDDeviceRef));
     CFSetGetValues(devSet, (const void **)devs);
 
-    IOHIDDeviceRef chosen = NULL;
-    int chosen_pid = 0, feat_len = 90;
-    for (CFIndex i = 0; i < count; i++) {
-        int pid = 0, feat = 0;
-        CFNumberRef pr = (CFNumberRef)IOHIDDeviceGetProperty(devs[i], CFSTR(kIOHIDProductIDKey));
-        CFNumberRef fr = (CFNumberRef)IOHIDDeviceGetProperty(devs[i], CFSTR(kIOHIDMaxFeatureReportSizeKey));
-        if (pr) CFNumberGetValue(pr, kCFNumberIntType, &pid);
-        if (fr) CFNumberGetValue(fr, kCFNumberIntType, &feat);
-        if (!is_supported_pid(pid) || feat < 90) continue;
-        if (!chosen || is_wired_pid(pid)) {
-            chosen = devs[i]; chosen_pid = pid; feat_len = feat >= 91 ? 91 : 90;
-            if (is_wired_pid(pid)) break;
-        }
-    }
+    for (int pass = 0; pass < 2 && result == 0; pass++) {
+        bool want_wireless = (pass == 0);
+        for (CFIndex i = 0; i < count; i++) {
+            int pid = 0, feat = 0;
+            CFNumberRef pr = (CFNumberRef)IOHIDDeviceGetProperty(devs[i], CFSTR(kIOHIDProductIDKey));
+            CFNumberRef fr = (CFNumberRef)IOHIDDeviceGetProperty(devs[i], CFSTR(kIOHIDMaxFeatureReportSizeKey));
+            if (pr) CFNumberGetValue(pr, kCFNumberIntType, &pid);
+            if (fr) CFNumberGetValue(fr, kCFNumberIntType, &feat);
+            if (!is_supported_pid(pid) || feat < 90) continue;
+            if (want_wireless ? is_wired_pid(pid) : !is_wired_pid(pid)) continue;
+            if (is_wired_pid(pid) && CFAbsoluteTimeGetCurrent() < g_stalled_wired_until) continue;
 
-    if (chosen && IOHIDDeviceOpen(chosen, kIOHIDOptionsTypeNone) == kIOReturnSuccess) {
-        *out_pid = (uint16_t)chosen_pid;
-        uint8_t send_buf[91], recv_buf[91];
-        for (int attempt = 0; attempt < max_retries; attempt++) {
-            memset(send_buf, 0, sizeof(send_buf));
-            memcpy(send_buf + (feat_len == 91 ? 1 : 0), req90, 90);
-            if (IOHIDDeviceSetReport(chosen, kIOHIDReportTypeFeature, 0, send_buf, feat_len) != kIOReturnSuccess) { usleep(40000); continue; }
-            usleep(75000);
-            memset(recv_buf, 0, sizeof(recv_buf));
-            CFIndex rlen = feat_len;
-            if (IOHIDDeviceGetReport(chosen, kIOHIDReportTypeFeature, 0, recv_buf, &rlen) != kIOReturnSuccess || rlen < 90) { usleep(40000); continue; }
-            memcpy(resp90, recv_buf + ((rlen >= 91 && feat_len == 91) ? 1 : 0), 90);
-            int vr = validate_response(req90, resp90);
-            if (vr != 0) { result = vr; break; }
-            usleep(50000);
+            int feat_len = feat >= 91 ? 91 : 90;
+            int tries = is_wired_pid(pid) ? 1 : max_retries;
+            if (IOHIDDeviceOpen(devs[i], kIOHIDOptionsTypeNone) != kIOReturnSuccess) continue;
+            uint8_t send_buf[91], recv_buf[91];
+            for (int attempt = 0; attempt < tries; attempt++) {
+                memset(send_buf, 0, sizeof(send_buf));
+                memcpy(send_buf + (feat_len == 91 ? 1 : 0), req90, 90);
+                if (IOHIDDeviceSetReport(devs[i], kIOHIDReportTypeFeature, 0, send_buf, feat_len) != kIOReturnSuccess) break;
+                usleep(65000);
+                memset(recv_buf, 0, sizeof(recv_buf));
+                CFIndex rlen = feat_len;
+                if (IOHIDDeviceGetReport(devs[i], kIOHIDReportTypeFeature, 0, recv_buf, &rlen) != kIOReturnSuccess || rlen < 90) break;
+                memcpy(resp90, recv_buf + ((rlen >= 91 && feat_len == 91) ? 1 : 0), 90);
+                int vr = validate_response(req90, resp90);
+                if (vr != 0) { *out_pid = (uint16_t)pid; result = vr; break; }
+                usleep(45000);
+            }
+            IOHIDDeviceClose(devs[i], kIOHIDOptionsTypeNone);
+            if (is_wired_pid(pid) && result == 0) g_stalled_wired_until = CFAbsoluteTimeGetCurrent() + 30.0;
+            if (result != 0) {
+                if (!is_wired_pid(pid) && req90[6] == 0x07 && req90[7] == 0x80 && resp90[9] == 0 && CFAbsoluteTimeGetCurrent() >= g_stalled_wired_until) {
+                    result = 0; // Wireless receiver idle; check if wired USB-C is actively responding in pass 1
+                }
+                break;
+            }
         }
-        IOHIDDeviceClose(chosen, kIOHIDOptionsTypeNone);
     }
 
 cleanup:
@@ -190,14 +206,39 @@ cleanup:
 int razer_mac_transact(uint16_t *out_pid, const uint8_t req90[90], uint8_t resp90[90], int max_retries) {
     if (!out_pid || !req90 || !resp90) return 0;
     if (max_retries < 1) max_retries = 1;
-    uint16_t usb_pid = 0;
-    io_service_t svc = find_best_usb_service(&usb_pid);
-    if (svc != IO_OBJECT_NULL) {
-        *out_pid = usb_pid;
-        int res = transact_via_iousb(svc, req90, resp90, max_retries);
-        IOObjectRelease(svc);
-        if (res != 0) return res;
+
+    io_service_t wired_svc = IO_OBJECT_NULL, wireless_svc = IO_OBJECT_NULL;
+    uint16_t wired_pid = 0, wireless_pid = 0;
+    find_usb_services(&wired_svc, &wired_pid, &wireless_svc, &wireless_pid);
+
+    int res = 0;
+    uint8_t wl_resp[90];
+    int wl_res = 0;
+    if (wireless_svc != IO_OBJECT_NULL) {
+        wl_res = transact_via_iousb(wireless_svc, req90, wl_resp, max_retries);
+        if (wl_res != 0 && !(wired_svc != IO_OBJECT_NULL && CFAbsoluteTimeGetCurrent() >= g_stalled_wired_until && req90[6] == 0x07 && req90[7] == 0x80 && wl_resp[9] == 0)) {
+            memcpy(resp90, wl_resp, 90);
+            *out_pid = wireless_pid;
+            res = wl_res;
+        }
     }
+    if (res == 0 && wired_svc != IO_OBJECT_NULL && CFAbsoluteTimeGetCurrent() >= g_stalled_wired_until) {
+        res = transact_via_iousb(wired_svc, req90, resp90, 1);
+        if (res != 0) {
+            g_stalled_wired_until = 0;
+            *out_pid = wired_pid;
+        } else {
+            g_stalled_wired_until = CFAbsoluteTimeGetCurrent() + 30.0;
+        }
+    }
+    if (res == 0 && wl_res != 0) {
+        memcpy(resp90, wl_resp, 90);
+        *out_pid = wireless_pid;
+        res = wl_res;
+    }
+    if (wired_svc != IO_OBJECT_NULL) IOObjectRelease(wired_svc);
+    if (wireless_svc != IO_OBJECT_NULL) IOObjectRelease(wireless_svc);
+    if (res != 0) return res;
     return transact_via_iohid_fallback(out_pid, req90, resp90, max_retries);
 }
 

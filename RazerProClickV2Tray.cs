@@ -257,8 +257,9 @@ namespace RazerProClickTray
         public const ushort VID_RAZER = 0x1532;
         public const byte TX_ID = 0x1F;
         private static readonly object HidLock = new object();
-        private static string cachedDevicePath;
+        private static string cachedDevicePath, stalledWiredPath;
         private static ushort cachedPid;
+        private static DateTime stalledWiredUntilUtc = DateTime.MinValue;
         private static readonly byte[] sharedReqBuf = new byte[91];
         private static readonly byte[] sharedRespBuf = new byte[91];
 
@@ -444,36 +445,26 @@ namespace RazerProClickTray
             finally { SetupDiDestroyDeviceInfoList(devInfo); }
         }
 
-        private static SafeFileHandle OpenControlHandleLocked(out ushort pid, bool rescanIfWireless = false)
+        private static bool IsWiredPid(ushort pid) { return pid == 0x00D0 || pid == 0x00C7; }
+        private static bool IsWiredStalled(string path) { return !string.IsNullOrEmpty(path) && string.Equals(path, stalledWiredPath, StringComparison.OrdinalIgnoreCase) && DateTime.UtcNow < stalledWiredUntilUtc; }
+
+        private static void MarkWiredStalled(string path)
         {
-            if (rescanIfWireless && (cachedPid == 0x00D1 || cachedPid == 0x00C8)) { cachedDevicePath = null; cachedPid = 0; }
-            if (cachedDevicePath != null && cachedPid != 0)
-            {
-                SafeFileHandle fast = CreateFile(cachedDevicePath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-                if (!fast.IsInvalid) { pid = cachedPid; return fast; }
-                fast.Dispose();
-                cachedDevicePath = null;
-                cachedPid = 0;
-            }
-            string path = FindControlInterface(out pid);
-            if (path == null) return null;
-            SafeFileHandle h = CreateFile(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-            if (h.IsInvalid) { h.Dispose(); return null; }
-            cachedDevicePath = path;
-            cachedPid = pid;
-            return h;
+            if (string.IsNullOrEmpty(path)) return;
+            stalledWiredPath = path;
+            stalledWiredUntilUtc = DateTime.UtcNow.AddSeconds(30);
+            if (string.Equals(cachedDevicePath, path, StringComparison.OrdinalIgnoreCase)) { cachedDevicePath = null; cachedPid = 0; }
         }
 
-        public static string FindControlInterface(out ushort foundPid)
+        public static void FindControlInterfaces(out string wiredPath, out ushort wiredPid, out string wirelessPath, out ushort wirelessPid)
         {
-            foundPid = 0;
+            wiredPath = wirelessPath = null;
+            wiredPid = wirelessPid = 0;
             Guid hidGuid;
             HidD_GetHidGuid(out hidGuid);
             IntPtr devInfo = SetupDiGetClassDevs(ref hidGuid, IntPtr.Zero, IntPtr.Zero, 0x12);
-            if (devInfo == IntPtr.Zero || devInfo == new IntPtr(-1)) return null;
+            if (devInfo == IntPtr.Zero || devInfo == new IntPtr(-1)) return;
 
-            string wirelessPath = null;
-            ushort wirelessPid = 0;
             try
             {
                 SP_DEVICE_INTERFACE_DATA ifData = new SP_DEVICE_INTERFACE_DATA { cbSize = Marshal.SizeOf(typeof(SP_DEVICE_INTERFACE_DATA)) };
@@ -503,8 +494,8 @@ namespace RazerProClickTray
                                 HIDP_CAPS caps;
                                 HidP_GetCaps(ppData, out caps);
                                 if (caps.FeatureReportByteLength != 91) continue;
-                                if (attrs.ProductID == 0x00D0 || attrs.ProductID == 0x00C7) { foundPid = attrs.ProductID; return path; }
-                                if (wirelessPath == null) { wirelessPath = path; wirelessPid = attrs.ProductID; }
+                                if (IsWiredPid(attrs.ProductID)) { if (wiredPath == null) { wiredPath = path; wiredPid = attrs.ProductID; } }
+                                else if (wirelessPath == null) { wirelessPath = path; wirelessPid = attrs.ProductID; }
                             }
                             finally { HidD_FreePreparsedData(ppData); }
                         }
@@ -513,11 +504,53 @@ namespace RazerProClickTray
                 }
             }
             finally { SetupDiDestroyDeviceInfoList(devInfo); }
-            foundPid = wirelessPid;
-            return wirelessPath;
         }
 
-        private static bool TransactLocked(SafeFileHandle handle, byte cmdClass, byte cmdId, byte dataSize, byte[] args = null, int maxRetries = 4)
+        private static SafeFileHandle OpenControlHandleLocked(out ushort pid, out string openedPath)
+        {
+            if (cachedDevicePath != null && cachedPid != 0 && !(IsWiredPid(cachedPid) && IsWiredStalled(cachedDevicePath)))
+            {
+                SafeFileHandle fast = CreateFile(cachedDevicePath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                if (!fast.IsInvalid) { pid = cachedPid; openedPath = cachedDevicePath; return fast; }
+                fast.Dispose();
+                cachedDevicePath = null;
+                cachedPid = 0;
+            }
+            string wiredPath, wirelessPath;
+            ushort wiredPid, wirelessPid;
+            FindControlInterfaces(out wiredPath, out wiredPid, out wirelessPath, out wirelessPid);
+
+            if (wirelessPath != null)
+            {
+                SafeFileHandle hw = CreateFile(wirelessPath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                if (!hw.IsInvalid)
+                {
+                    if (wiredPath == null || IsWiredStalled(wiredPath) || (TransactLocked(hw, 0x07, 0x80, 0x02, null, 2) && sharedRespBuf[10] > 0))
+                    {
+                        cachedDevicePath = openedPath = wirelessPath;
+                        cachedPid = pid = wirelessPid;
+                        return hw;
+                    }
+                    hw.Dispose();
+                }
+            }
+            if (wiredPath != null && !IsWiredStalled(wiredPath))
+            {
+                SafeFileHandle hd = CreateFile(wiredPath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                if (!hd.IsInvalid)
+                {
+                    cachedDevicePath = openedPath = wiredPath;
+                    cachedPid = pid = wiredPid;
+                    return hd;
+                }
+                hd.Dispose();
+            }
+            pid = 0;
+            openedPath = null;
+            return null;
+        }
+
+        private static bool TransactLocked(SafeFileHandle handle, byte cmdClass, byte cmdId, byte dataSize, byte[] args = null, int maxRetries = 3)
         {
             Array.Clear(sharedReqBuf, 0, 91);
             sharedReqBuf[2] = TX_ID;
@@ -531,10 +564,26 @@ namespace RazerProClickTray
 
             for (int attempt = 0; attempt < maxRetries; attempt++)
             {
-                if (!HidD_SetFeature(handle, sharedReqBuf, 91)) { cachedDevicePath = null; Thread.Sleep(40); continue; }
-                Thread.Sleep(75);
+                DateTime t0 = DateTime.UtcNow;
+                if (!HidD_SetFeature(handle, sharedReqBuf, 91))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    cachedDevicePath = null;
+                    if (err == 121 || err == 995 || err == 1167 || (DateTime.UtcNow - t0).TotalMilliseconds >= 400) return false;
+                    Thread.Sleep(35);
+                    continue;
+                }
+                Thread.Sleep(65);
                 Array.Clear(sharedRespBuf, 0, 91);
-                if (!HidD_GetFeature(handle, sharedRespBuf, 91)) { cachedDevicePath = null; Thread.Sleep(40); continue; }
+                DateTime t1 = DateTime.UtcNow;
+                if (!HidD_GetFeature(handle, sharedRespBuf, 91))
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    cachedDevicePath = null;
+                    if (err == 121 || err == 995 || err == 1167 || (DateTime.UtcNow - t1).TotalMilliseconds >= 400) return false;
+                    Thread.Sleep(35);
+                    continue;
+                }
 
                 if (sharedRespBuf[2] == TX_ID && sharedRespBuf[7] == cmdClass && sharedRespBuf[8] == cmdId)
                 {
@@ -546,7 +595,7 @@ namespace RazerProClickTray
                     }
                     else if (sharedRespBuf[1] == 0x04) return false;
                 }
-                Thread.Sleep(50);
+                Thread.Sleep(45);
             }
             return false;
         }
@@ -556,8 +605,19 @@ namespace RazerProClickTray
             lock (HidLock)
             {
                 ushort pid;
-                using (SafeFileHandle h = OpenControlHandleLocked(out pid))
-                    return h != null && action(h);
+                string path;
+                using (SafeFileHandle h = OpenControlHandleLocked(out pid, out path))
+                {
+                    if (h == null) return false;
+                    if (action(h)) return true;
+                }
+                if (IsWiredPid(pid))
+                {
+                    MarkWiredStalled(path);
+                    using (SafeFileHandle h2 = OpenControlHandleLocked(out pid, out path))
+                        return h2 != null && action(h2);
+                }
+                return false;
             }
         }
 
@@ -678,79 +738,114 @@ namespace RazerProClickTray
             return 0;
         }
 
+        private static RazerDeviceStatus CreateBaseStatus(ushort pid, RazerDeviceStatus previous)
+        {
+            string[] info = SupportedPids[pid];
+            RazerDeviceStatus st = new RazerDeviceStatus { DeviceName = info[0], ConnectionMode = info[1], ProductId = pid };
+            if (previous != null && previous.ProductId == pid)
+            {
+                st.PollingRateHz = previous.PollingRateHz; st.DpiX = previous.DpiX; st.DpiY = previous.DpiY;
+                st.ActiveDpiStage = previous.ActiveDpiStage; st.DpiStageCount = previous.DpiStageCount;
+                Array.Copy(previous.DpiStages, st.DpiStages, 5);
+                st.IdleTimeSeconds = previous.IdleTimeSeconds; st.LowBatteryThresholdPercent = previous.LowBatteryThresholdPercent;
+                st.FirmwareVersion = previous.FirmwareVersion; st.BatteryMillivolts = previous.BatteryMillivolts;
+                st.ThumbButtonsMode = previous.ThumbButtonsMode; st.ThumbButtonsReversed = previous.ThumbButtonsReversed;
+                st.TiltWheelMode = previous.TiltWheelMode; st.TiltWheelReversed = previous.TiltWheelReversed;
+            }
+            return st;
+        }
+
+        private static RazerDeviceStatus PopulateActiveTelemetryLocked(SafeFileHandle h, ushort pid, byte batRaw, bool fullTelemetry, bool hasWiredCable, RazerDeviceStatus previous)
+        {
+            RazerDeviceStatus st = CreateBaseStatus(pid, previous);
+            st.BatteryRaw = batRaw;
+            st.BatteryPercent = (int)Math.Round(batRaw / 2.55);
+            st.IsAwake = true;
+
+            if (TransactLocked(h, 0x07, 0x84, 0x02)) st.IsCharging = sharedRespBuf[10] != 0;
+            if (!IsWiredPid(pid) && hasWiredCable && st.IsCharging) st.ConnectionMode = "2.4GHz Wireless (USB-C Charging)";
+            if (TransactLocked(h, 0x04, 0x85, 0x07, new byte[] { 0x00 }))
+            {
+                st.DpiX = (sharedRespBuf[10] << 8) | sharedRespBuf[11];
+                st.DpiY = (sharedRespBuf[12] << 8) | sharedRespBuf[13];
+            }
+            if (!fullTelemetry && previous != null && previous.ProductId == pid && !string.IsNullOrEmpty(previous.FirmwareVersion))
+                return st;
+
+            if (TransactLocked(h, 0x07, 0x85, 0x04)) st.BatteryMillivolts = ((sharedRespBuf[10] << 8) | sharedRespBuf[11]) * 2;
+            if (TransactLocked(h, 0x00, 0x85, 0x01)) st.PollingRateHz = DecodePollingRate(sharedRespBuf[9]);
+            if (TransactLocked(h, 0x04, 0x86, 0x26, new byte[] { 0x01 }))
+            {
+                st.ActiveDpiStage = sharedRespBuf[10];
+                int cnt = Math.Min(5, (int)sharedRespBuf[11]);
+                st.DpiStageCount = cnt;
+                for (int i = 0; i < cnt; i++)
+                {
+                    int off = 12 + i * 7;
+                    st.DpiStages[i] = (sharedRespBuf[off + 1] << 8) | sharedRespBuf[off + 2];
+                }
+            }
+            if (st.DpiStageCount == 0) { st.DpiStageCount = 5; st.ActiveDpiStage = 3; st.DpiStages = new[] { 400, 800, 1600, 3200, 6400 }; }
+            if (TransactLocked(h, 0x07, 0x83, 0x02)) st.IdleTimeSeconds = (sharedRespBuf[9] << 8) | sharedRespBuf[10];
+            if (TransactLocked(h, 0x07, 0x81, 0x01)) st.LowBatteryThresholdPercent = (int)Math.Round(sharedRespBuf[9] / 2.55 / 5.0) * 5;
+            st.FirmwareVersion = TransactLocked(h, 0x00, 0x81, 0x02) ? string.Format("v{0}.{1:D2}", sharedRespBuf[9], sharedRespBuf[10]) : "v1.00";
+
+            ReadButtonPair(h, 0x04, 0x05, out st.ThumbButtonsMode, out st.ThumbButtonsReversed);
+            ReadButtonPair(h, 0x34, 0x35, out st.TiltWheelMode, out st.TiltWheelReversed);
+            return st;
+        }
+
         public static RazerDeviceStatus GetStatus(bool fullTelemetry, RazerDeviceStatus previous)
         {
             lock (HidLock)
             {
-                ushort pid;
-                SafeFileHandle h = OpenControlHandleLocked(out pid, fullTelemetry);
-                if (h == null) return TryGetBluetoothStatus(previous);
+                string wiredPath, wirelessPath;
+                ushort wiredPid, wirelessPid;
+                FindControlInterfaces(out wiredPath, out wiredPid, out wirelessPath, out wirelessPid);
 
-                using (h)
+                RazerDeviceStatus wirelessSleeping = null;
+                if (wirelessPath != null)
                 {
-                    string[] info = SupportedPids[pid];
-                    RazerDeviceStatus st = new RazerDeviceStatus { DeviceName = info[0], ConnectionMode = info[1], ProductId = pid };
-                    if (previous != null && previous.ProductId == pid)
+                    using (SafeFileHandle hw = CreateFile(wirelessPath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
                     {
-                        st.PollingRateHz = previous.PollingRateHz; st.DpiX = previous.DpiX; st.DpiY = previous.DpiY;
-                        st.ActiveDpiStage = previous.ActiveDpiStage; st.DpiStageCount = previous.DpiStageCount;
-                        Array.Copy(previous.DpiStages, st.DpiStages, 5);
-                        st.IdleTimeSeconds = previous.IdleTimeSeconds; st.LowBatteryThresholdPercent = previous.LowBatteryThresholdPercent;
-                        st.FirmwareVersion = previous.FirmwareVersion; st.BatteryMillivolts = previous.BatteryMillivolts;
-                        st.ThumbButtonsMode = previous.ThumbButtonsMode; st.ThumbButtonsReversed = previous.ThumbButtonsReversed;
-                        st.TiltWheelMode = previous.TiltWheelMode; st.TiltWheelReversed = previous.TiltWheelReversed;
-                    }
-
-                    bool batOk = TransactLocked(h, 0x07, 0x80, 0x02);
-                    st.BatteryRaw = batOk ? sharedRespBuf[10] : (byte)0;
-                    st.BatteryPercent = (int)Math.Round(st.BatteryRaw / 2.55);
-                    st.IsAwake = (batOk && st.BatteryRaw > 0) || pid == 0x00D0 || pid == 0x00C7;
-
-                    if (!st.IsAwake)
-                    {
-                        if (!fullTelemetry && (pid == 0x00D1 || pid == 0x00C8))
+                        if (!hw.IsInvalid)
                         {
-                            ushort rescanPid;
-                            if (FindControlInterface(out rescanPid) != null && (rescanPid == 0x00D0 || rescanPid == 0x00C7))
+                            bool batOk = TransactLocked(hw, 0x07, 0x80, 0x02, null, 2);
+                            byte raw = batOk ? sharedRespBuf[10] : (byte)0;
+                            if (batOk && raw > 0)
                             {
-                                cachedDevicePath = null; cachedPid = 0;
-                                return GetStatus(true, previous);
+                                cachedDevicePath = wirelessPath;
+                                cachedPid = wirelessPid;
+                                return PopulateActiveTelemetryLocked(hw, wirelessPid, raw, fullTelemetry, wiredPath != null, previous);
                             }
-                        }
-                        return TryGetBluetoothStatus(previous) ?? st;
-                    }
-
-                    if (TransactLocked(h, 0x07, 0x84, 0x02)) st.IsCharging = sharedRespBuf[10] != 0;
-                    if (TransactLocked(h, 0x04, 0x85, 0x07, new byte[] { 0x00 }))
-                    {
-                        st.DpiX = (sharedRespBuf[10] << 8) | sharedRespBuf[11];
-                        st.DpiY = (sharedRespBuf[12] << 8) | sharedRespBuf[13];
-                    }
-                    if (!fullTelemetry && previous != null && previous.ProductId == pid && !string.IsNullOrEmpty(previous.FirmwareVersion))
-                        return st;
-
-                    if (TransactLocked(h, 0x07, 0x85, 0x04)) st.BatteryMillivolts = ((sharedRespBuf[10] << 8) | sharedRespBuf[11]) * 2;
-                    if (TransactLocked(h, 0x00, 0x85, 0x01)) st.PollingRateHz = DecodePollingRate(sharedRespBuf[9]);
-                    if (TransactLocked(h, 0x04, 0x86, 0x26, new byte[] { 0x01 }))
-                    {
-                        st.ActiveDpiStage = sharedRespBuf[10];
-                        int cnt = Math.Min(5, (int)sharedRespBuf[11]);
-                        st.DpiStageCount = cnt;
-                        for (int i = 0; i < cnt; i++)
-                        {
-                            int off = 12 + i * 7;
-                            st.DpiStages[i] = (sharedRespBuf[off + 1] << 8) | sharedRespBuf[off + 2];
+                            wirelessSleeping = CreateBaseStatus(wirelessPid, previous);
                         }
                     }
-                    if (st.DpiStageCount == 0) { st.DpiStageCount = 5; st.ActiveDpiStage = 3; st.DpiStages = new[] { 400, 800, 1600, 3200, 6400 }; }
-                    if (TransactLocked(h, 0x07, 0x83, 0x02)) st.IdleTimeSeconds = (sharedRespBuf[9] << 8) | sharedRespBuf[10];
-                    if (TransactLocked(h, 0x07, 0x81, 0x01)) st.LowBatteryThresholdPercent = (int)Math.Round(sharedRespBuf[9] / 2.55 / 5.0) * 5;
-                    st.FirmwareVersion = TransactLocked(h, 0x00, 0x81, 0x02) ? string.Format("v{0}.{1:D2}", sharedRespBuf[9], sharedRespBuf[10]) : "v1.00";
-
-                    ReadButtonPair(h, 0x04, 0x05, out st.ThumbButtonsMode, out st.ThumbButtonsReversed);
-                    ReadButtonPair(h, 0x34, 0x35, out st.TiltWheelMode, out st.TiltWheelReversed);
-                    return st;
                 }
+
+                RazerDeviceStatus bleSt = TryGetBluetoothStatus(previous);
+                if (bleSt != null) return bleSt;
+
+                if (wiredPath != null && !IsWiredStalled(wiredPath))
+                {
+                    using (SafeFileHandle hd = CreateFile(wiredPath, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+                    {
+                        if (!hd.IsInvalid)
+                        {
+                            bool batOk = TransactLocked(hd, 0x07, 0x80, 0x02, null, 1);
+                            if (batOk)
+                            {
+                                stalledWiredPath = null;
+                                cachedDevicePath = wiredPath;
+                                cachedPid = wiredPid;
+                                return PopulateActiveTelemetryLocked(hd, wiredPid, sharedRespBuf[10], fullTelemetry, true, previous);
+                            }
+                            MarkWiredStalled(wiredPath);
+                        }
+                    }
+                }
+
+                return wirelessSleeping;
             }
         }
 
@@ -1393,7 +1488,7 @@ namespace RazerProClickTray
 
             // 5. FOOTER BAR
             const int barY = 644;
-            AddSecBtn(this, "Refresh", leftX, barY, 92, 34, fontRegular, (s, e) => { app.ForceRefreshStatusSync(true); RefreshFromContext(true); SetStatusLabel("Updated from device", TextSecondary); });
+            AddSecBtn(this, "Refresh", leftX, barY, 92, 34, fontRegular, (s, e) => { SetStatusLabel("Refreshing\u2026", TextSecondary); app.TriggerAsyncBackgroundPoll(true, true, "Updated from device"); });
             lblApplyStatus = AddLabel(this, "Up to date", leftX + 104, barY + 7, 475, 20, TextMuted, fontSmall);
             lblApplyStatus.AutoEllipsis = true;
             AddSecBtn(this, "Reset", leftX + fullW - 226, barY, 96, 34, fontRegular, (s, e) => LoadDefaultsIntoForm());
@@ -1455,62 +1550,94 @@ namespace RazerProClickTray
             MarkPending("Defaults loaded \u2014 click Apply to write to device");
         }
 
+        public void ShowStatusFromApp(string text)
+        {
+            if (IsDisposed || string.IsNullOrEmpty(text)) return;
+            SetStatusLabel(text, TextSecondary);
+        }
+
         private void ApplyAllSettings()
         {
             numActiveDpi.CommitText();
             for (int i = 0; i < 5; i++) numStages[i].CommitText();
             btnApply.Enabled = false;
             SetStatusLabel("Applying settings\u2026", TextSecondary);
-            Application.DoEvents();
-            try
+
+            RazerDeviceStatus prev = app.CurrentStatus;
+            bool doCustomGames = customGamesModified, doExcludedApps = excludedAppsModified;
+            HashSet<string> gamesSnap = new HashSet<string>(stagedCustomGames, StringComparer.OrdinalIgnoreCase);
+            HashSet<string> exclSnap = new HashSet<string>(stagedExcludedApps, StringComparer.OrdinalIgnoreCase);
+            bool notifyOn = chkNotifyBoostOn.Checked, notifyOff = chkNotifyBoostOff.Checked;
+            bool autoBoost = chkGameBoost.Checked, syncMon = chkSyncMonitor.Checked;
+            int pollSnap = stagedPollingRate;
+            bool doStages = stagesEdited, doActiveDpi = activeDpiEdited, doChroma = chromaEdited;
+            int stageIdxOneBased = selectedStageIndex + 1, activeDpiVal = numActiveDpi.Value;
+            int[] stageVals = new int[5];
+            for (int i = 0; i < 5; i++) stageVals[i] = numStages[i].Value;
+            int thumbIdx = cmbThumbMode.SelectedIndex, tiltIdx = cmbTiltMode.SelectedIndex;
+            bool thumbRev = chkThumbReverse.Checked, tiltRev = chkTiltReverse.Checked;
+            int idleIdx = cmbIdleMinutes.SelectedIndex, lowBatIdx = cmbLowBatPct.SelectedIndex;
+            bool lowBatRed = chkLowBatRedRgb.Checked;
+            int chromaIdx = cmbChromaEffect.SelectedIndex, chromaBright = sldChromaBrightness.Value;
+            Color chromaCol = selectedChromaColor;
+            bool startMin = chkStartMinimized.Checked, autoStart = chkAutoStart.Checked;
+            int refreshIdx = cmbRefreshInterval.SelectedIndex;
+
+            if (doCustomGames) { app.SetCustomGamesFromUi(gamesSnap); customGamesModified = false; }
+            if (doExcludedApps) { app.SetExcludedAppsFromUi(exclSnap); excludedAppsModified = false; }
+            app.SetGameBoostNotificationsFromUi(notifyOn, notifyOff);
+            app.SetAutoGameBoostFromUi(autoBoost, false);
+            app.SetSyncWithDisplayFromUi(syncMon, false);
+            if (!syncMon) app.SetManualDesktopPollingRate(pollSnap, false);
+            app.SetLowBatRedRgbFromUi(lowBatRed);
+            if (doChroma && chromaIdx >= 0) app.SetPreferredChromaFromUi(chromaIdx, chromaCol, chromaBright);
+            app.SetStartMinimizedFromUi(startMin, false);
+            app.SetAutoStart(autoStart);
+            if (refreshIdx >= 0) app.SetRefreshIntervalFromUi(RefreshSecs[refreshIdx]);
+
+            ThreadPool.QueueUserWorkItem(_ =>
             {
-                RazerDeviceStatus prev = app.CurrentStatus;
-                if (customGamesModified) { app.SetCustomGamesFromUi(stagedCustomGames); customGamesModified = false; }
-                if (excludedAppsModified) { app.SetExcludedAppsFromUi(stagedExcludedApps); excludedAppsModified = false; }
-                app.SetGameBoostNotificationsFromUi(chkNotifyBoostOn.Checked, chkNotifyBoostOff.Checked);
-                app.SetAutoGameBoostFromUi(chkGameBoost.Checked, false);
-                app.SetSyncWithDisplayFromUi(chkSyncMonitor.Checked, false);
-                if (!chkSyncMonitor.Checked) app.SetManualDesktopPollingRate(stagedPollingRate, false);
+                Exception err = null;
+                RazerDeviceStatus fresh = null;
+                try
+                {
+                    if (doStages) RazerHid.SetDpiStages(stageIdxOneBased, stageVals);
+                    if (doActiveDpi) RazerHid.SetDpi(activeDpiVal);
+                    if (thumbIdx >= 0) RazerHid.SetButtonPairMode(true, thumbIdx + 1, thumbRev);
+                    if (tiltIdx >= 0) RazerHid.SetButtonPairMode(false, tiltIdx + 1, tiltRev);
+                    if (idleIdx >= 0)
+                    {
+                        int secs = IdleMins[idleIdx] * 60;
+                        if (prev == null || prev.IdleTimeSeconds != secs) RazerHid.SetIdleTime(secs);
+                    }
+                    if (lowBatIdx >= 0)
+                    {
+                        int pct = LowBatPcts[lowBatIdx];
+                        if (prev == null || prev.LowBatteryThresholdPercent != pct) RazerHid.SetLowBatteryThreshold(pct);
+                    }
+                    if (doChroma && chromaIdx >= 0)
+                        RazerHid.SetChromaLighting(chromaIdx, chromaCol, (byte)Math.Round(chromaBright * 2.55));
+                    fresh = RazerHid.GetStatus(true, prev);
+                }
+                catch (Exception ex) { err = ex; }
 
-                if (stagesEdited)
+                if (IsDisposed) return;
+                try
                 {
-                    int[] vals = new int[5];
-                    for (int i = 0; i < 5; i++) vals[i] = numStages[i].Value;
-                    RazerHid.SetDpiStages(selectedStageIndex + 1, vals);
-                    stagesEdited = false;
+                    BeginInvoke(new Action(() =>
+                    {
+                        if (IsDisposed) return;
+                        btnApply.Enabled = true;
+                        if (err != null) { SetStatusLabel("Error: " + err.Message, StatusErr); return; }
+                        stagesEdited = activeDpiEdited = chromaEdited = hasPendingChanges = false;
+                        app.ApplyPolledStatusFromWorker(fresh);
+                        RefreshFromContext(true);
+                        bool isBt = app.CurrentStatus != null && app.CurrentStatus.IsBluetooth;
+                        SetStatusLabel(isBt ? "Preferences saved (connect via 2.4 GHz or USB-C to write hardware settings)" : "Settings applied", isBt ? StatusWarn : StatusGood);
+                    }));
                 }
-                if (activeDpiEdited) { RazerHid.SetDpi(numActiveDpi.Value); activeDpiEdited = false; }
-                if (cmbThumbMode.SelectedIndex >= 0) RazerHid.SetButtonPairMode(true, cmbThumbMode.SelectedIndex + 1, chkThumbReverse.Checked);
-                if (cmbTiltMode.SelectedIndex >= 0) RazerHid.SetButtonPairMode(false, cmbTiltMode.SelectedIndex + 1, chkTiltReverse.Checked);
-                if (cmbIdleMinutes.SelectedIndex >= 0)
-                {
-                    int secs = IdleMins[cmbIdleMinutes.SelectedIndex] * 60;
-                    if (prev == null || prev.IdleTimeSeconds != secs) RazerHid.SetIdleTime(secs);
-                }
-                if (cmbLowBatPct.SelectedIndex >= 0)
-                {
-                    int pct = LowBatPcts[cmbLowBatPct.SelectedIndex];
-                    if (prev == null || prev.LowBatteryThresholdPercent != pct) RazerHid.SetLowBatteryThreshold(pct);
-                }
-                app.SetLowBatRedRgbFromUi(chkLowBatRedRgb.Checked);
-                if (chromaEdited && cmbChromaEffect.SelectedIndex >= 0)
-                {
-                    app.SetPreferredChromaFromUi(cmbChromaEffect.SelectedIndex, selectedChromaColor, sldChromaBrightness.Value);
-                    RazerHid.SetChromaLighting(cmbChromaEffect.SelectedIndex, selectedChromaColor, (byte)Math.Round(sldChromaBrightness.Value * 2.55));
-                    chromaEdited = false;
-                }
-                app.SetStartMinimizedFromUi(chkStartMinimized.Checked, false);
-                app.SetAutoStart(chkAutoStart.Checked);
-                if (cmbRefreshInterval.SelectedIndex >= 0) app.SetRefreshIntervalFromUi(RefreshSecs[cmbRefreshInterval.SelectedIndex]);
-
-                hasPendingChanges = false;
-                app.ForceRefreshStatusSync(true);
-                RefreshFromContext(true);
-                bool isBt = app.CurrentStatus != null && app.CurrentStatus.IsBluetooth;
-                SetStatusLabel(isBt ? "Preferences saved (connect via 2.4 GHz or USB-C to write hardware settings)" : "Settings applied", isBt ? StatusWarn : StatusGood);
-            }
-            catch (Exception ex) { SetStatusLabel("Error: " + ex.Message, StatusErr); }
-            finally { btnApply.Enabled = true; }
+                catch { }
+            });
         }
 
         public void RefreshFromContext(bool forceReloadSettings = false)
@@ -1664,10 +1791,9 @@ namespace RazerProClickTray
             cachedAutoStartEnabled = QueryAutoStartRegistry();
             if (syncWithDisplayRefreshRate)
                 desktopPollingRate = RazerHid.GetClosestSupportedRateForDisplay(NativeWin32.GetPrimaryDisplayRefreshRate());
-            int v; RazerHid.SetPollingRate(desktopPollingRate, out v);
 
             BuildTrayMenu();
-            ForceRefreshStatusSync(true);
+            UpdateIconIfChanged(0, false, false);
 
             refreshTimer = new System.Windows.Forms.Timer { Interval = Math.Max(5, refreshSeconds) * 1000 };
             refreshTimer.Tick += (s, e) => TriggerAsyncBackgroundPoll();
@@ -1677,39 +1803,76 @@ namespace RazerProClickTray
             winEventHook = NativeWin32.SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, winEventDelegate, 0, 0, 0x0002);
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
-            if (forceShowGui.HasValue ? forceShowGui.Value : !startMinimized) ShowDashboard();
+            bool showNow = forceShowGui.HasValue ? forceShowGui.Value : !startMinimized;
+            if (showNow) ShowDashboard();
             else NativeWin32.TrimProcessMemory();
+
+            int initRate = desktopPollingRate;
+            CheckGameAndDisplayActivity(IntPtr.Zero, false);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                int v;
+                if (!isGameBoostActive) RazerHid.SetPollingRate(initRate, out v);
+                TriggerAsyncBackgroundPoll(true, true);
+            });
         }
 
         public void OnDashboardClosed() { dashboardForm = null; NativeWin32.TrimProcessMemory(); }
         public void ShowDashboardThreadSafe() { if (uiSyncContext != null) uiSyncContext.Post(_ => ShowDashboard(), null); }
+        public void ApplyPolledStatusFromWorker(RazerDeviceStatus st) { ApplyPolledStatusToUi(st); }
 
         public void ShowDashboard()
         {
-            if (dashboardForm == null || dashboardForm.IsDisposed) { ForceRefreshStatusSync(true); dashboardForm = new DashboardForm(this); }
+            if (dashboardForm == null || dashboardForm.IsDisposed) dashboardForm = new DashboardForm(this);
             else dashboardForm.RefreshFromContext(true);
             if (!dashboardForm.Visible) dashboardForm.Show();
             if (dashboardForm.WindowState == FormWindowState.Minimized) dashboardForm.WindowState = FormWindowState.Normal;
             dashboardForm.BringToFront();
             dashboardForm.Activate();
+            TriggerAsyncBackgroundPoll(true, false);
         }
 
-        private void TriggerAsyncBackgroundPoll()
+        public void TriggerAsyncBackgroundPoll(bool forceFull = false, bool forceReloadForm = false, string statusMsg = null)
         {
-            if (Interlocked.CompareExchange(ref isPollingInFlight, 1, 0) != 0) return;
-            bool full = dashboardForm != null && !dashboardForm.IsDisposed && dashboardForm.Visible;
+            if (Interlocked.CompareExchange(ref isPollingInFlight, 1, 0) != 0)
+            {
+                if (forceFull)
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        RazerDeviceStatus st = RazerHid.GetStatus(true, lastStatus);
+                        if (uiSyncContext != null) uiSyncContext.Post(__ => FinishAsyncPollOnUi(st, forceReloadForm, statusMsg), null);
+                    });
+                return;
+            }
+            bool full = forceFull || (dashboardForm != null && !dashboardForm.IsDisposed && dashboardForm.Visible);
             RazerDeviceStatus prev = lastStatus;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                try { RazerDeviceStatus st = RazerHid.GetStatus(full, prev); if (uiSyncContext != null) uiSyncContext.Post(__ => ApplyPolledStatusToUi(st), null); }
+                try
+                {
+                    RazerDeviceStatus st = RazerHid.GetStatus(full, prev);
+                    if (uiSyncContext != null) uiSyncContext.Post(__ => FinishAsyncPollOnUi(st, forceReloadForm, statusMsg), null);
+                }
                 finally { Interlocked.Exchange(ref isPollingInFlight, 0); }
             });
         }
 
-        public void ForceRefreshStatusSync(bool fullTelemetry)
+        private void FinishAsyncPollOnUi(RazerDeviceStatus st, bool forceReloadForm, string statusMsg)
         {
-            CheckGameAndDisplayActivity(IntPtr.Zero, true);
-            ApplyPolledStatusToUi(RazerHid.GetStatus(fullTelemetry, lastStatus));
+            ApplyPolledStatusToUi(st);
+            if (dashboardForm != null && !dashboardForm.IsDisposed && dashboardForm.Visible)
+            {
+                if (forceReloadForm) dashboardForm.RefreshFromContext(true);
+                if (!string.IsNullOrEmpty(statusMsg)) dashboardForm.ShowStatusFromApp(statusMsg);
+            }
+        }
+
+        private void RunMenuHidAsync(Func<bool> work, Action onSuccess)
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                if (work() && uiSyncContext != null) uiSyncContext.Post(__ => onSuccess(), null);
+            });
         }
 
         private void ReEvaluateGames() { GameDetector.ClearCache(); lastCheckedFgHwnd = IntPtr.Zero; SavePreferences(); CheckGameAndDisplayActivity(IntPtr.Zero, true); }
@@ -1732,12 +1895,8 @@ namespace RazerProClickTray
             {
                 desktopPollingRate = RazerHid.GetClosestSupportedRateForDisplay(NativeWin32.GetPrimaryDisplayRefreshRate());
                 SavePreferences();
-                int v;
-                if (!isGameBoostActive && RazerHid.SetPollingRate(desktopPollingRate, out v))
-                {
-                    if (lastStatus != null) lastStatus.PollingRateHz = v;
-                    if (refreshUi) TriggerAsyncBackgroundPoll();
-                }
+                if (!isGameBoostActive) ApplyPollingRateAsync(desktopPollingRate);
+                else if (refreshUi) TriggerAsyncBackgroundPoll();
             }
             else SavePreferences();
         }
@@ -1781,7 +1940,8 @@ namespace RazerProClickTray
             if (!enabled && isLowBatteryRgbActive)
             {
                 isLowBatteryRgbActive = false;
-                RazerHid.SetChromaLighting(preferredChromaEffect, preferredChromaColor, (byte)Math.Round(preferredChromaBrightness * 2.55));
+                int eff = preferredChromaEffect; Color col = preferredChromaColor; byte b = (byte)Math.Round(preferredChromaBrightness * 2.55);
+                ThreadPool.QueueUserWorkItem(_ => RazerHid.SetChromaLighting(eff, col, b));
             }
             SavePreferences();
         }
@@ -1984,9 +2144,8 @@ namespace RazerProClickTray
             syncWithDisplayRefreshRate = false;
             if (syncDisplayRateItem != null) syncDisplayRateItem.Checked = false;
             desktopPollingRate = rate; SavePreferences();
-            int v;
-            if (!isGameBoostActive && RazerHid.SetPollingRate(rate, out v) && lastStatus != null) lastStatus.PollingRateHz = v;
-            if (refreshUi) ApplyPolledStatusToUi(lastStatus);
+            if (!isGameBoostActive) ApplyPollingRateAsync(rate);
+            else if (refreshUi) ApplyPolledStatusToUi(lastStatus);
         }
 
         private static void SetChecked(Dictionary<int, ToolStripMenuItem> map, int activeKey)
@@ -2039,26 +2198,26 @@ namespace RazerProClickTray
 
             ToolStripMenuItem dpiMenu = AddMenuItem(contextMenu.Items, "DPI Sensitivity");
             foreach (int dpi in new[] { 400, 800, 1200, 1600, 2400, 2600, 3200, 6400 })
-                dpiItems[dpi] = AddMenuItem(dpiMenu.DropDownItems, dpi + " DPI", (s, e) => { if (RazerHid.SetDpi((int)((ToolStripMenuItem)s).Tag)) TriggerAsyncBackgroundPoll(); }, true, false, dpi);
+                dpiItems[dpi] = AddMenuItem(dpiMenu.DropDownItems, dpi + " DPI", (s, e) => { int d = (int)((ToolStripMenuItem)s).Tag; RunMenuHidAsync(() => RazerHid.SetDpi(d), () => TriggerAsyncBackgroundPoll()); }, true, false, dpi);
 
             ToolStripMenuItem idleMenu = AddMenuItem(contextMenu.Items, "Sleep Timeout (Idle)");
             foreach (int mins in new[] { 1, 2, 3, 5, 10, 15 })
             {
                 int secs = mins * 60;
-                idleItems[secs] = AddMenuItem(idleMenu.DropDownItems, mins == 1 ? "1 Minute" : mins + " Minutes", (s, e) => { int t = (int)((ToolStripMenuItem)s).Tag; if (RazerHid.SetIdleTime(t)) { if (lastStatus != null) lastStatus.IdleTimeSeconds = t; ApplyPolledStatusToUi(lastStatus); } }, true, false, secs);
+                idleItems[secs] = AddMenuItem(idleMenu.DropDownItems, mins == 1 ? "1 Minute" : mins + " Minutes", (s, e) => { int t = (int)((ToolStripMenuItem)s).Tag; RunMenuHidAsync(() => RazerHid.SetIdleTime(t), () => { if (lastStatus != null) lastStatus.IdleTimeSeconds = t; ApplyPolledStatusToUi(lastStatus); }); }, true, false, secs);
             }
 
             ToolStripMenuItem lowBatMenu = AddMenuItem(contextMenu.Items, "Low Battery Threshold");
             foreach (int pct in new[] { 5, 10, 15, 20, 25, 30 })
-                lowBatItems[pct] = AddMenuItem(lowBatMenu.DropDownItems, pct + "%", (s, e) => { int p = (int)((ToolStripMenuItem)s).Tag; if (RazerHid.SetLowBatteryThreshold(p)) { if (lastStatus != null) lastStatus.LowBatteryThresholdPercent = p; ApplyPolledStatusToUi(lastStatus); } }, true, false, pct);
+                lowBatItems[pct] = AddMenuItem(lowBatMenu.DropDownItems, pct + "%", (s, e) => { int p = (int)((ToolStripMenuItem)s).Tag; RunMenuHidAsync(() => RazerHid.SetLowBatteryThreshold(p), () => { if (lastStatus != null) lastStatus.LowBatteryThresholdPercent = p; ApplyPolledStatusToUi(lastStatus); }); }, true, false, pct);
 
             ToolStripMenuItem thumbMenu = AddMenuItem(contextMenu.Items, "Thumb Side Buttons (Buttons 4 & 5)");
             ToolStripMenuItem tiltMenu = AddMenuItem(contextMenu.Items, "Wheel Tilt Buttons (Left & Right Tilt)");
             for (int i = 0; i < RazerHid.ButtonPairLabels.Length; i++)
             {
                 int m = i + 1;
-                thumbBtnItems[m] = AddMenuItem(thumbMenu.DropDownItems, RazerHid.ButtonPairLabels[i], (s, e) => { int mode = (int)((ToolStripMenuItem)s).Tag; if (RazerHid.SetButtonPairMode(true, mode, lastStatus != null && lastStatus.ThumbButtonsReversed)) { if (lastStatus != null) lastStatus.ThumbButtonsMode = mode; ApplyPolledStatusToUi(lastStatus); } }, true, false, m);
-                tiltWheelItems[m] = AddMenuItem(tiltMenu.DropDownItems, RazerHid.ButtonPairLabels[i], (s, e) => { int mode = (int)((ToolStripMenuItem)s).Tag; if (RazerHid.SetButtonPairMode(false, mode, lastStatus != null && lastStatus.TiltWheelReversed)) { if (lastStatus != null) lastStatus.TiltWheelMode = mode; ApplyPolledStatusToUi(lastStatus); } }, true, false, m);
+                thumbBtnItems[m] = AddMenuItem(thumbMenu.DropDownItems, RazerHid.ButtonPairLabels[i], (s, e) => { int mode = (int)((ToolStripMenuItem)s).Tag; bool rev = lastStatus != null && lastStatus.ThumbButtonsReversed; RunMenuHidAsync(() => RazerHid.SetButtonPairMode(true, mode, rev), () => { if (lastStatus != null) lastStatus.ThumbButtonsMode = mode; ApplyPolledStatusToUi(lastStatus); }); }, true, false, m);
+                tiltWheelItems[m] = AddMenuItem(tiltMenu.DropDownItems, RazerHid.ButtonPairLabels[i], (s, e) => { int mode = (int)((ToolStripMenuItem)s).Tag; bool rev = lastStatus != null && lastStatus.TiltWheelReversed; RunMenuHidAsync(() => RazerHid.SetButtonPairMode(false, mode, rev), () => { if (lastStatus != null) lastStatus.TiltWheelMode = mode; ApplyPolledStatusToUi(lastStatus); }); }, true, false, m);
             }
 
             contextMenu.Items.Add(new ToolStripSeparator());
@@ -2074,7 +2233,7 @@ namespace RazerProClickTray
             autoStartSubItem = AddMenuItem(settingsMenu.DropDownItems, "Auto-Start with Windows", (s, e) => SetAutoStart(!cachedAutoStartEnabled), true, cachedAutoStartEnabled);
             startMinimizedSubItem = AddMenuItem(settingsMenu.DropDownItems, "Start Minimized (Tray Only)", (s, e) => SetStartMinimizedFromUi(!startMinimized, true), true, startMinimized);
 
-            AddMenuItem(contextMenu.Items, "Refresh Status Now", (s, e) => ForceRefreshStatusSync(true));
+            AddMenuItem(contextMenu.Items, "Refresh Status Now", (s, e) => { CheckGameAndDisplayActivity(IntPtr.Zero, true); TriggerAsyncBackgroundPoll(true, true); });
             contextMenu.Items.Add(new ToolStripSeparator());
             AddMenuItem(contextMenu.Items, "Exit", (s, e) => ExitApplication());
 

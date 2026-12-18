@@ -618,7 +618,10 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
     @objc private func onAddGameClicked() { pickApp(isExclude: false) }
     @objc private func onExcludeAppClicked() { pickApp(isExclude: true) }
     @objc private func onClearGamesClicked() { stagedCustomGames.removeAll(); stagedExcludedApps.removeAll(); customGamesModified = true; excludedAppsModified = true; markPending("Custom game rules cleared — click Apply to save") }
-    @objc private func onRefreshClicked() { app.forceRefreshSync(fullTelemetry: true); refreshFromContext(forceReload: true); lblApplyStatus.stringValue = "Updated from device"; lblApplyStatus.textColor = Self.textSecondary }
+    @objc private func onRefreshClicked() {
+        lblApplyStatus.stringValue = "Refreshing…"; lblApplyStatus.textColor = Self.textSecondary
+        app.triggerAsyncBackgroundPoll(forceFull: true, forceReloadForm: true, statusMsg: "Updated from device")
+    }
 
     @objc private func onDefaultsClicked() {
         isPopulating = true
@@ -679,6 +682,8 @@ final class DashboardWindowController: NSWindowController, NSWindowDelegate {
             }
         }
     }
+
+    func showStatusFromApp(_ msg: String) { lblApplyStatus.stringValue = msg; lblApplyStatus.textColor = Self.textSecondary }
 
     func refreshFromContext(forceReload: Bool) {
         isPopulating = true; defer { isPopulating = false }
@@ -879,20 +884,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func openDashboard() {
-        if dashboardController == nil { forceRefreshSync(fullTelemetry: true); dashboardController = DashboardWindowController(app: self) }
+        if dashboardController == nil { dashboardController = DashboardWindowController(app: self) }
         else { dashboardController?.refreshFromContext(forceReload: true) }
         NSApp.activate(ignoringOtherApps: true); dashboardController?.showWindow(nil); dashboardController?.window?.makeKeyAndOrderFront(nil)
+        triggerAsyncBackgroundPoll(forceFull: true, forceReloadForm: false)
     }
 
     func onDashboardClosed() { dashboardController = nil }
-    func forceRefreshSync(fullTelemetry: Bool) { evaluateGameAndDisplay(app: NSWorkspace.shared.frontmostApplication, checkDisplay: true); applyPolledStatus(RazerMacHid.getStatus(fullTelemetry: fullTelemetry, previous: currentStatus)) }
 
-    private func triggerAsyncBackgroundPoll() {
-        guard !pollInFlight else { return }; pollInFlight = true
-        let guiOpen = dashboardController?.window?.isVisible == true, prev = currentStatus
+    func triggerAsyncBackgroundPoll(forceFull: Bool = false, forceReloadForm: Bool = false, statusMsg: String? = nil) {
+        evaluateGameAndDisplay(app: NSWorkspace.shared.frontmostApplication, checkDisplay: true)
+        if pollInFlight && !forceFull { return }
+        pollInFlight = true
+        let full = forceFull || (dashboardController?.window?.isVisible == true), prev = currentStatus
         DispatchQueue.global(qos: .utility).async {
-            let st = RazerMacHid.getStatus(fullTelemetry: guiOpen, previous: prev)
-            DispatchQueue.main.async { self.pollInFlight = false; self.applyPolledStatus(st) }
+            let st = RazerMacHid.getStatus(fullTelemetry: full, previous: prev)
+            DispatchQueue.main.async {
+                self.pollInFlight = false
+                self.applyPolledStatus(st)
+                if forceReloadForm { self.dashboardController?.refreshFromContext(forceReload: true) }
+                if let msg = statusMsg { self.dashboardController?.showStatusFromApp(msg) }
+            }
         }
     }
 

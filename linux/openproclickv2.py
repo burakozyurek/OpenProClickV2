@@ -125,10 +125,12 @@ def _make_status(previous=None, **overrides):
 
 class RazerLinuxHid:
     _lock = threading.Lock()
+    _stalled_wired_until = {}
 
-    @staticmethod
-    def _find_hidraw_candidates():
+    @classmethod
+    def _find_hidraw_candidates(cls):
         wired, wireless = [], []
+        now = time.monotonic()
         for sys_path in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
             uf = os.path.join(sys_path, "device", "uevent")
             try:
@@ -142,15 +144,18 @@ class RazerLinuxHid:
             bus, vid, pid = int(m.group(1), 16), int(m.group(2), 16), int(m.group(3), 16)
             if bus != 0x0003 or vid != VID_RAZER or pid not in SUPPORTED_PIDS:
                 continue
+            dev_node = "/dev/" + os.path.basename(sys_path)
+            if SUPPORTED_PIDS[pid][2] and now < cls._stalled_wired_until.get(dev_node, 0):
+                continue
             pm = re.search(r"HID_PHYS=(.+)", txt)
             prio = 0 if (pm and pm.group(1).strip().endswith("/input0")) else 1
-            (wired if SUPPORTED_PIDS[pid][2] else wireless).append((prio, "/dev/" + os.path.basename(sys_path), pid))
+            (wired if SUPPORTED_PIDS[pid][2] else wireless).append((prio, dev_node, pid))
         wired.sort(key=lambda x: x[0])
         wireless.sort(key=lambda x: x[0])
-        return [(d, p) for _, d, p in (wired + wireless)]
+        return [(d, p) for _, d, p in (wireless + wired)]
 
     @classmethod
-    def _transact_locked(cls, cmd_class, cmd_id, data_size, args=(), retries=4):
+    def _transact_locked(cls, cmd_class, cmd_id, data_size, args=(), retries=3):
         cands = cls._find_hidraw_candidates()
         if not cands:
             return None, 0, 0
@@ -163,20 +168,28 @@ class RazerLinuxHid:
             crc ^= b
         req[89] = crc
 
+        wl_idle = None
+        has_wired = any(SUPPORTED_PIDS[p][2] for _, p in cands)
         for dev_node, pid in cands:
+            is_wired = SUPPORTED_PIDS[pid][2]
             try:
                 fd = os.open(dev_node, os.O_RDWR)
             except OSError:
                 continue
+            ok_this = False
             try:
-                for _ in range(retries):
+                tries = 1 if is_wired else retries
+                for _ in range(tries):
+                    t0 = time.monotonic()
                     try:
                         fcntl.ioctl(fd, _ioc(0x06, 91), bytearray(req), True)
-                        time.sleep(0.075)
+                        time.sleep(0.065)
                         resp = bytearray(91)
                         fcntl.ioctl(fd, _ioc(0x07, 91), resp, True)
                     except OSError:
-                        time.sleep(0.04)
+                        if time.monotonic() - t0 >= 0.4 or is_wired:
+                            break
+                        time.sleep(0.035)
                         continue
                     if resp[2] == TX_ID and resp[7] == cmd_class and resp[8] == cmd_id:
                         if resp[1] == 0x02:
@@ -184,12 +197,20 @@ class RazerLinuxHid:
                             for b in resp[3:89]:
                                 rcrc ^= b
                             if resp[89] == rcrc:
+                                ok_this = True
+                                if not is_wired and has_wired and cmd_class == 0x07 and cmd_id == 0x80 and resp[10] == 0:
+                                    wl_idle = (resp, pid, 1)
+                                    break
                                 return resp, pid, 1
                         elif resp[1] == 0x04:
                             return None, pid, -1
-                    time.sleep(0.05)
+                    time.sleep(0.045)
             finally:
                 os.close(fd)
+            if is_wired and not ok_this:
+                cls._stalled_wired_until[dev_node] = time.monotonic() + 30.0
+        if wl_idle:
+            return wl_idle
         return None, cands[0][1], 0
 
     @classmethod
@@ -286,7 +307,7 @@ class RazerLinuxHid:
                 return cls._query_ble_status(previous)
             name, conn_mode, is_wired = SUPPORTED_PIDS[pid]
             raw = resp[10] if resp else 0
-            awake = (resp is not None and raw > 0) or is_wired
+            awake = (resp is not None) and (raw > 0 or is_wired)
             if not awake:
                 return cls._query_ble_status(previous) or _make_status(previous, device_name=name, connection_mode=conn_mode, product_id=pid)
 
@@ -451,11 +472,15 @@ def run_gui():
         cfg["manual_game_boost"] = not cfg.get("manual_game_boost", False)
         save_config(cfg)
         if cfg["manual_game_boost"] and not state["boost_active"]:
-            state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000); send_boost_notify(True, "Manual")
+            state["boost_active"] = True
+            threading.Thread(target=RazerLinuxHid.set_polling_rate, args=(1000,), daemon=True).start()
+            send_boost_notify(True, "Manual")
         elif not cfg["manual_game_boost"] and state["boost_active"]:
             g = detect_active_linux_game(cfg.get("custom_games", []), cfg.get("excluded_apps", [])) if cfg.get("game_boost", True) else None
             if not g:
-                state["boost_active"] = False; RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"]); send_boost_notify(False)
+                state["boost_active"] = False
+                threading.Thread(target=RazerLinuxHid.set_polling_rate, args=(cfg["desktop_polling_rate"],), daemon=True).start()
+                send_boost_notify(False)
         update_game_mode_ui(state["boost_active"], "Manual" if cfg["manual_game_boost"] else "")
 
     btn_game_pill = btn(hero, "● Game Mode · Off", toggle_manual_game_mode, hx + 240, 16, 146, 22, "#23262B", "#8E95A0", ("Sans", 8))
@@ -540,10 +565,11 @@ def run_gui():
     # 5. FOOTER BAR
     lbl_apply = lbl(root, "Up to date", 124, 650, 475, 22, fg="#686F7A", bg="#141517")
 
-    def refresh_ui():
-        st = RazerLinuxHid.get_status(state["status"])
+    def render_status(st, status_msg=None):
         state["status"] = st
         lbl_charged.configure(text=f"Last charged · {cfg['last_charged_time'] or '—'}")
+        if status_msg:
+            lbl_apply.configure(text=status_msg, fg="#8E95A0")
         if not st:
             lbl_title.configure(text="Razer Pro Click V2")
             lbl_conn.configure(text="Disconnected · Connect via 2.4 GHz, USB-C, or Bluetooth")
@@ -570,13 +596,34 @@ def run_gui():
         select_stage(st["active_dpi_stage"])
         select_poll(st["polling_rate_hz"])
 
+    def refresh_ui(manual=False):
+        if state.get("polling"):
+            return
+        state["polling"] = True
+        if manual:
+            lbl_apply.configure(text="Refreshing…", fg="#8E95A0")
+        prev = state["status"]
+
+        def _worker():
+            st = RazerLinuxHid.get_status(prev)
+            state["polling"] = False
+            root.after(0, lambda: render_status(st, "Updated from device" if manual else None))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def apply_all():
         rate = closest_supported_rate(detect_display_refresh_hz()) if var_sync.get() else state["poll"]
+        chroma_idx, chroma_col, chroma_br = cmb_rgb.current(), state["color"], var_bright.get()
+        stage_idx, stage_vals, dpi_val = state["stage"], [v.get() for v in stage_vars], var_dpi.get()
+        thumb_idx, thumb_rev = cmb_thumb.current() + 1, var_thumb_rev.get()
+        tilt_idx, tilt_rev = cmb_tilt.current() + 1, var_tilt_rev.get()
+        idle_sec = [1, 2, 3, 5, 10, 15][max(0, cmb_idle.current())] * 60
+        low_pct = [5, 10, 15, 20, 25, 30][max(0, cmb_low.current())]
         cfg.update({
             "desktop_polling_rate": rate, "sync_display": var_sync.get(), "game_boost": var_boost.get(),
             "notify_boost_on": var_notify_on.get(), "notify_boost_off": var_notify_off.get(),
-            "chroma_effect": cmb_rgb.current(), "chroma_color": state["color"],
-            "chroma_brightness": var_bright.get(), "low_bat_red_rgb": var_low_red.get(),
+            "chroma_effect": chroma_idx, "chroma_color": chroma_col,
+            "chroma_brightness": chroma_br, "low_bat_red_rgb": var_low_red.get(),
             "refresh_seconds": [10, 30, 60, 300][max(0, cmb_ref.current())],
         })
         save_config(cfg)
@@ -587,17 +634,30 @@ def run_gui():
         elif os.path.exists(AUTOSTART_DESKTOP):
             os.remove(AUTOSTART_DESKTOP)
 
-        RazerLinuxHid.set_polling_rate(rate)
-        RazerLinuxHid.set_dpi_stages(state["stage"], [v.get() for v in stage_vars])
-        RazerLinuxHid.set_dpi(var_dpi.get())
-        RazerLinuxHid.set_button_pair(True, cmb_thumb.current() + 1, var_thumb_rev.get())
-        RazerLinuxHid.set_button_pair(False, cmb_tilt.current() + 1, var_tilt_rev.get())
-        RazerLinuxHid.set_idle_time([1, 2, 3, 5, 10, 15][max(0, cmb_idle.current())] * 60)
-        RazerLinuxHid.set_low_bat_threshold([5, 10, 15, 20, 25, 30][max(0, cmb_low.current())])
-        RazerLinuxHid.set_chroma(cmb_rgb.current(), state["color"], var_bright.get())
-        refresh_ui()
-        bt = bool(state["status"] and state["status"]["is_bluetooth"])
-        lbl_apply.configure(text="Preferences saved (connect via 2.4 GHz or USB-C to write hardware settings)" if bt else "Settings applied", fg="#D99B26" if bt else "#32C759")
+        btn_apply.configure(state="disabled")
+        lbl_apply.configure(text="Applying settings…", fg="#8E95A0")
+        prev = state["status"]
+
+        def _worker():
+            RazerLinuxHid.set_polling_rate(rate)
+            RazerLinuxHid.set_dpi_stages(stage_idx, stage_vals)
+            RazerLinuxHid.set_dpi(dpi_val)
+            RazerLinuxHid.set_button_pair(True, thumb_idx, thumb_rev)
+            RazerLinuxHid.set_button_pair(False, tilt_idx, tilt_rev)
+            RazerLinuxHid.set_idle_time(idle_sec)
+            RazerLinuxHid.set_low_bat_threshold(low_pct)
+            RazerLinuxHid.set_chroma(chroma_idx, chroma_col, chroma_br)
+            st = RazerLinuxHid.get_status(prev)
+
+            def _done():
+                btn_apply.configure(state="normal")
+                render_status(st)
+                bt = bool(st and st["is_bluetooth"])
+                lbl_apply.configure(text="Preferences saved (connect via 2.4 GHz or USB-C to write hardware settings)" if bt else "Settings applied", fg="#D99B26" if bt else "#32C759")
+
+            root.after(0, _done)
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def load_defaults():
         select_poll(250); var_sync.set(False); var_boost.set(True); var_notify_on.set(True); var_notify_off.set(True)
@@ -608,7 +668,7 @@ def run_gui():
         state["color"] = "#44D62C"; btn_col.configure(fg="#44D62C"); var_bright.set(100); var_low_red.set(True)
         lbl_apply.configure(text="Defaults loaded — click Apply to write to device", fg="#D99B26")
 
-    btn(root, "Refresh", refresh_ui, 20, 644, 92, 34)
+    btn(root, "Refresh", lambda: refresh_ui(True), 20, 644, 92, 34)
     btn(root, "Reset", load_defaults, 614, 644, 96, 34)
     btn_apply = btn(root, "Apply", apply_all, 720, 644, 120, 34, "#2EA043", "#FFFFFF", ("Sans", 9, "bold"))
     btn_apply.configure(highlightbackground="#2EA043")
@@ -623,21 +683,24 @@ def run_gui():
         except Exception:
             pass
 
+    def _set_rate_bg(hz):
+        threading.Thread(target=RazerLinuxHid.set_polling_rate, args=(hz,), daemon=True).start()
+
     def periodic_tick():
         if cfg.get("manual_game_boost", False):
             if not state["boost_active"]:
-                state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000); send_boost_notify(True, "Manual Mode")
+                state["boost_active"] = True; _set_rate_bg(1000); send_boost_notify(True, "Manual Mode")
             update_game_mode_ui(True, "Manual")
         elif cfg["game_boost"]:
             g = detect_active_linux_game(cfg.get("custom_games", []), cfg.get("excluded_apps", []))
             if g and not state["boost_active"]:
-                state["boost_active"] = True; RazerLinuxHid.set_polling_rate(1000); send_boost_notify(True, g)
+                state["boost_active"] = True; _set_rate_bg(1000); send_boost_notify(True, g)
             elif not g and state["boost_active"]:
-                state["boost_active"] = False; RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"]); send_boost_notify(False)
+                state["boost_active"] = False; _set_rate_bg(cfg["desktop_polling_rate"]); send_boost_notify(False)
             update_game_mode_ui(state["boost_active"], g or "")
         else:
             if state["boost_active"]:
-                state["boost_active"] = False; RazerLinuxHid.set_polling_rate(cfg["desktop_polling_rate"]); send_boost_notify(False)
+                state["boost_active"] = False; _set_rate_bg(cfg["desktop_polling_rate"]); send_boost_notify(False)
             update_game_mode_ui(False)
         refresh_ui()
         root.after(max(5, int(cfg["refresh_seconds"])) * 1000, periodic_tick)
