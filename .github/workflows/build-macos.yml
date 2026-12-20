@@ -1,43 +1,86 @@
-name: Build macOS (Apple Silicon & Universal) & Verify Cross-Platform
+name: Build Setup Installers (Windows, macOS & Linux)
 
 on:
   push:
     branches: [ main ]
-    paths:
-      - 'assets/**'
-      - 'macos/**'
-      - 'linux/**'
-      - '.github/workflows/build-macos.yml'
   workflow_dispatch:
 
 jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Windows App, GUI Setup Installer & Portable ZIP
+        shell: powershell
+        run: |
+          .\build_windows.ps1 -OutDir dist
+          Copy-Item dist\OpenProClickV2-Setup-win-x64.exe dist\OpenProClickV2-v1.1.0-Setup-win-x64.exe
+          New-Item -ItemType Directory -Path dist\portable -Force | Out-Null
+          Copy-Item dist\OpenProClickV2.exe dist\portable\OpenProClickV2.exe
+          Copy-Item README.md dist\portable\README.md
+          Compress-Archive -Path "dist\portable\*" -DestinationPath "dist\OpenProClickV2-v1.1.0-win-x64.zip" -Force
+
+      - name: Upload Windows Setup & Portable Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenProClickV2-windows
+          path: |
+            dist/OpenProClickV2-v1.1.0-Setup-win-x64.exe
+            dist/OpenProClickV2-v1.1.0-win-x64.zip
+
   build-macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build Apple Silicon (arm64) & Universal (arm64 + x86_64) .app bundles
+      - name: Build Apple Silicon (arm64) & Universal (arm64 + x86_64) DMG Installers & ZIPs
         working-directory: macos
         run: |
-          chmod +x build_macos_arm64.sh
+          chmod +x build_macos_arm64.sh package_macos_dmg.sh
           ./build_macos_arm64.sh arm64
-          ditto -c -k --sequesterRsrc --keepParent OpenProClickV2.app ../OpenProClickV2-macos-arm64.zip
+          ./package_macos_dmg.sh OpenProClickV2.app ../OpenProClickV2-v1.1.0-Setup-macos-arm64.dmg
+          ditto -c -k --sequesterRsrc --keepParent OpenProClickV2.app ../OpenProClickV2-v1.1.0-macos-arm64.zip
+
           ./build_macos_arm64.sh universal
           file OpenProClickV2.app/Contents/MacOS/OpenProClickV2
-          ditto -c -k --sequesterRsrc --keepParent OpenProClickV2.app ../OpenProClickV2-macos-universal.zip
+          ./package_macos_dmg.sh OpenProClickV2.app ../OpenProClickV2-v1.1.0-Setup-macos-universal.dmg
+          ditto -c -k --sequesterRsrc --keepParent OpenProClickV2.app ../OpenProClickV2-v1.1.0-macos-universal.zip
 
-      - name: Verify Linux Python Controller Syntax
-        run: |
-          python3 -m py_compile linux/openproclickv2.py
-
-      - name: Upload macOS Apple Silicon (ARM64) Artifact
+      - name: Upload macOS Apple Silicon (ARM64) Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: OpenProClickV2-macos-arm64
-          path: OpenProClickV2-macos-arm64.zip
+          path: |
+            OpenProClickV2-v1.1.0-Setup-macos-arm64.dmg
+            OpenProClickV2-v1.1.0-macos-arm64.zip
 
-      - name: Upload macOS Universal (ARM64 + Intel) Artifact
+      - name: Upload macOS Universal (ARM64 + Intel) Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: OpenProClickV2-macos-universal
-          path: OpenProClickV2-macos-universal.zip
+          path: |
+            OpenProClickV2-v1.1.0-Setup-macos-universal.dmg
+            OpenProClickV2-v1.1.0-macos-universal.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify Python Syntax & Build Linux .deb, .run, and .zip Packages
+        run: |
+          python3 -m py_compile linux/openproclickv2.py
+          chmod +x linux/build_linux_packages.sh linux/install_linux.sh linux/uninstall_linux.sh
+          ./linux/build_linux_packages.sh dist 1.1.0
+          dpkg-deb --info dist/openproclickv2_1.1.0_all.deb
+          dpkg-deb --contents dist/openproclickv2_1.1.0_all.deb
+
+      - name: Upload Linux Setup Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenProClickV2-linux
+          path: |
+            dist/openproclickv2_1.1.0_all.deb
+            dist/OpenProClickV2-v1.1.0-Setup-linux.run
+            dist/OpenProClickV2-v1.1.0-linux.zip

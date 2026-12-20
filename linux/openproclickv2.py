@@ -126,6 +126,7 @@ def _make_status(previous=None, **overrides):
 class RazerLinuxHid:
     _lock = threading.Lock()
     _stalled_wired_until = {}
+    permission_denied = False
 
     @classmethod
     def _find_hidraw_candidates(cls):
@@ -169,11 +170,15 @@ class RazerLinuxHid:
         req[89] = crc
 
         wl_idle = None
+        cls.permission_denied = False
         has_wired = any(SUPPORTED_PIDS[p][2] for _, p in cands)
         for dev_node, pid in cands:
             is_wired = SUPPORTED_PIDS[pid][2]
             try:
                 fd = os.open(dev_node, os.O_RDWR)
+            except PermissionError:
+                cls.permission_denied = True
+                continue
             except OSError:
                 continue
             ok_this = False
@@ -342,8 +347,12 @@ class RazerLinuxHid:
 
 
 def run_gui():
-    import tkinter as tk
-    from tkinter import colorchooser, filedialog, ttk
+    try:
+        import tkinter as tk
+        from tkinter import colorchooser, filedialog, ttk
+    except ImportError:
+        print("Error: Python Tkinter GUI module is not installed.\nInstall it with one of:\n  Ubuntu/Debian: sudo apt install python3-tk\n  Fedora:        sudo dnf install python3-tkinter\n  Arch Linux:    sudo pacman -S tk")
+        return
 
     cfg = load_config()
     root = tk.Tk()
@@ -361,7 +370,7 @@ def run_gui():
         pass
 
     icon_refs, header_icon, script_dir = [], None, os.path.dirname(os.path.abspath(__file__))
-    for d in (os.path.join(script_dir, "..", "assets", "icons"), os.path.join(script_dir, "icons"), os.path.expanduser("~/.local/share/openproclickv2/icons")):
+    for d in (os.path.join(script_dir, "..", "assets", "icons"), os.path.join(script_dir, "icons"), os.path.expanduser("~/.local/share/openproclickv2/icons"), "/usr/share/openproclickv2/icons"):
         for sz in (64, 32, 16):
             p = os.path.join(d, f"icon-{sz}.png")
             if os.path.exists(p):
@@ -572,8 +581,13 @@ def run_gui():
             lbl_apply.configure(text=status_msg, fg="#8E95A0")
         if not st:
             lbl_title.configure(text="Razer Pro Click V2")
-            lbl_conn.configure(text="Disconnected · Connect via 2.4 GHz, USB-C, or Bluetooth")
-            lbl_sub.configure(text="No device detected")
+            if RazerLinuxHid.permission_denied:
+                lbl_conn.configure(text="USB permission required · Run install_linux.sh to enable udev access")
+                lbl_sub.configure(text="Permission denied on /dev/hidraw")
+                lbl_apply.configure(text="Run sudo ./install_linux.sh (or install the .deb package) to grant USB access", fg="#D99B26")
+            else:
+                lbl_conn.configure(text="Disconnected · Connect via 2.4 GHz, USB-C, or Bluetooth")
+                lbl_sub.configure(text="No device detected")
             lbl_pct.configure(text="--%", fg="#8E95A0")
             bat_bar_fg.place(x=0, y=0, width=0, height=4)
             return
@@ -710,6 +724,27 @@ def run_gui():
     root.mainloop()
 
 
+def uninstall_user_files():
+    paths = [
+        os.path.expanduser("~/.local/bin/openproclickv2"),
+        os.path.expanduser("~/.local/share/applications/openproclickv2.desktop"),
+        AUTOSTART_DESKTOP,
+    ]
+    for sz in (16, 32, 64, 128, 256, 512, 1024):
+        paths.append(os.path.expanduser(f"~/.local/share/icons/hicolor/{sz}x{sz}/apps/openproclickv2.png"))
+    for p in paths:
+        try:
+            if os.path.exists(p):
+                os.remove(p)
+        except OSError:
+            pass
+    import shutil
+    shutil.rmtree(os.path.expanduser("~/.local/share/openproclickv2"), ignore_errors=True)
+    print("Removed user-installed OpenProClickV2 files.")
+    if os.path.exists("/etc/udev/rules.d/99-razer-proclickv2.rules"):
+        print("To also remove the system udev rule, run: sudo rm -f /etc/udev/rules.d/99-razer-proclickv2.rules")
+
+
 def main():
     p = argparse.ArgumentParser(description="OpenProClickV2 Hardware Controller for Linux")
     p.add_argument("--gui", action="store_true", help="Open the Control Center GUI")
@@ -717,7 +752,9 @@ def main():
     p.add_argument("--poll", type=int, choices=[125, 250, 500, 1000], help="Set polling rate (Hz)")
     p.add_argument("--dpi", type=int, help="Set active DPI (100-30000)")
     p.add_argument("--sleep", type=int, help="Set idle sleep timeout in minutes (1-15)")
+    p.add_argument("--uninstall", action="store_true", help="Remove user-installed OpenProClickV2 files")
     args = p.parse_args()
+    if args.uninstall: uninstall_user_files(); return
     if args.poll: RazerLinuxHid.set_polling_rate(args.poll)
     if args.dpi: RazerLinuxHid.set_dpi(args.dpi)
     if args.sleep: RazerLinuxHid.set_idle_time(args.sleep * 60)

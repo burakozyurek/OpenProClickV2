@@ -762,6 +762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastValidBattery = -1, lastChargedWriteDate: Date = .distantPast, isLowBatteryRgbActive = false
     private(set) var desktopPollingRate = 250, refreshSeconds = 30, preferredChromaEffect = 1, preferredChromaBrightness = 100
     private(set) var manualGameBoostEnabled = false, autoGameBoostEnabled = true, notifyGameBoostOn = true, notifyGameBoostOff = true, syncWithDisplay = false, startMinimized = true, lowBatRedRgbEnabled = true, isGameBoostActive = false
+    private var hasExistingPrefs = false
     private(set) var preferredChromaColor = NSColor(srgbRed: 68/255, green: 214/255, blue: 44/255, alpha: 1), lastChargedTime = "", activeGameName: String?
     private(set) var customGames: Set<String> = [], excludedApps: Set<String> = []
 
@@ -781,7 +782,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(onActiveAppChanged(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(onScreenParamsChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         let args = CommandLine.arguments
-        if args.contains("--gui") || args.contains("-gui") || (!(args.contains("--tray") || args.contains("-tray")) && !startMinimized) { openDashboard() }
+        let firstRun = !hasExistingPrefs
+        if firstRun { savePreferences() }
+        if args.contains("--gui") || args.contains("-gui") || (!(args.contains("--tray") || args.contains("-tray")) && (firstRun || !startMinimized)) { openDashboard() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { openDashboard(); return true }
@@ -795,7 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if d.object(forKey: "NotifyGameBoostOn") != nil { notifyGameBoostOn = d.bool(forKey: "NotifyGameBoostOn") }
         if d.object(forKey: "NotifyGameBoostOff") != nil { notifyGameBoostOff = d.bool(forKey: "NotifyGameBoostOff") }
         if d.object(forKey: "SyncDisplayRefresh") != nil { syncWithDisplay = d.bool(forKey: "SyncDisplayRefresh") }
-        if d.object(forKey: "StartMinimized") != nil { startMinimized = d.bool(forKey: "StartMinimized") }
+        if d.object(forKey: "StartMinimized") != nil { hasExistingPrefs = true; startMinimized = d.bool(forKey: "StartMinimized") }
         if d.object(forKey: "ChromaEffect") != nil { preferredChromaEffect = d.integer(forKey: "ChromaEffect") }
         if d.object(forKey: "ChromaBrightness") != nil { preferredChromaBrightness = max(0, min(100, d.integer(forKey: "ChromaBrightness"))) }
         if d.object(forKey: "LowBatRedRgb") != nil { lowBatRedRgbEnabled = d.bool(forKey: "LowBatRedRgb") }

@@ -12,12 +12,12 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: AssemblyTitle("Razer Pro Click V2 Control Center")]
-[assembly: AssemblyDescription("Ultra-Lightweight System Tray & Hardware Controller for Razer Pro Click V2")]
-[assembly: AssemblyCompany("Standalone Open HID Tool")]
-[assembly: AssemblyProduct("RazerProClickV2Tray")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyTitle("OpenProClickV2")]
+[assembly: AssemblyDescription("Lightweight Control Center & Battery Monitor for Razer Pro Click V2")]
+[assembly: AssemblyCompany("OpenProClickV2")]
+[assembly: AssemblyProduct("OpenProClickV2")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace RazerProClickTray
 {
@@ -154,7 +154,7 @@ namespace RazerProClickTray
                     string exePath = NativeWin32.GetProcessExecutablePathFast(fgPid);
                     if (string.IsNullOrEmpty(exePath)) return false;
                     string pName = Path.GetFileNameWithoutExtension(exePath);
-                    bool isSys = string.Equals(pName, "RazerProClickV2Tray", StringComparison.OrdinalIgnoreCase) || exePath.ToLowerInvariant().StartsWith(WindowsDirPrefix);
+                    bool isSys = string.Equals(pName, "OpenProClickV2", StringComparison.OrdinalIgnoreCase) || string.Equals(pName, "RazerProClickV2Tray", StringComparison.OrdinalIgnoreCase) || exePath.ToLowerInvariant().StartsWith(WindowsDirPrefix);
                     v = new CachedVerdict { ProcessName = pName, IsSystemBinary = isSys, IsKnownGame = !isSys && CheckExePathOnce(exePath, pName) };
                     lock (CacheLock) { if (PidCache.Count > 128) PidCache.Clear(); PidCache[fgPid] = v; }
                 }
@@ -1733,7 +1733,7 @@ namespace RazerProClickTray
     public class TrayApplicationContext : ApplicationContext
     {
         private const string RunRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string RunValueName = "RazerProClickV2Tray", AppConfigRegPath = @"Software\RazerProClickV2Tray";
+        private const string RunValueName = "OpenProClickV2", LegacyRunValueName = "RazerProClickV2Tray", AppConfigRegPath = @"Software\RazerProClickV2Tray";
 
         private NotifyIcon notifyIcon;
         private ContextMenuStrip contextMenu;
@@ -1753,7 +1753,7 @@ namespace RazerProClickTray
         private DashboardForm dashboardForm;
 
         private int desktopPollingRate = 250, refreshSeconds = 30, preferredChromaEffect = 1, preferredChromaBrightness = 100;
-        private bool manualGameBoostEnabled = false, autoGameBoostEnabled = true, notifyGameBoostOn = true, notifyGameBoostOff = true, syncWithDisplayRefreshRate, startMinimized = true, lowBatRedRgbEnabled = true;
+        private bool manualGameBoostEnabled = false, autoGameBoostEnabled = true, notifyGameBoostOn = true, notifyGameBoostOff = true, syncWithDisplayRefreshRate, startMinimized = true, lowBatRedRgbEnabled = true, hasExistingPrefs, trayHintShown;
         private Color preferredChromaColor = Color.FromArgb(68, 214, 44);
         private string lastChargedTime = "", activeGameName;
         private DateTime lastChargedWriteUtc = DateTime.MinValue;
@@ -1803,7 +1803,8 @@ namespace RazerProClickTray
             winEventHook = NativeWin32.SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, winEventDelegate, 0, 0, 0x0002);
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
 
-            bool showNow = forceShowGui.HasValue ? forceShowGui.Value : !startMinimized;
+            bool showNow = forceShowGui.HasValue ? forceShowGui.Value : (!hasExistingPrefs || !startMinimized);
+            if (!hasExistingPrefs) SavePreferences();
             if (showNow) ShowDashboard();
             else NativeWin32.TrimProcessMemory();
 
@@ -1817,7 +1818,17 @@ namespace RazerProClickTray
             });
         }
 
-        public void OnDashboardClosed() { dashboardForm = null; NativeWin32.TrimProcessMemory(); }
+        public void OnDashboardClosed()
+        {
+            dashboardForm = null;
+            if (!trayHintShown)
+            {
+                trayHintShown = true;
+                SavePreferences();
+                GameBoostToastForm.ShowToast("Running in System Tray", "Click the tray battery icon anytime to reopen", true);
+            }
+            NativeWin32.TrimProcessMemory();
+        }
         public void ShowDashboardThreadSafe() { if (uiSyncContext != null) uiSyncContext.Post(_ => ShowDashboard(), null); }
         public void ApplyPolledStatusFromWorker(RazerDeviceStatus st) { ApplyPolledStatusToUi(st); }
 
@@ -1996,6 +2007,8 @@ namespace RazerProClickTray
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(AppConfigRegPath, false))
                 {
                     if (k == null) return;
+                    hasExistingPrefs = k.GetValue("StartMinimized") != null;
+                    trayHintShown = ReadRegBool(k, "TrayHintShown", false);
                     int pr = ReadRegInt(k, "PreferredPollingRate", desktopPollingRate);
                     if (pr == 125 || pr == 250 || pr == 500 || pr == 1000) desktopPollingRate = pr;
                     int rs = ReadRegInt(k, "RefreshSeconds", refreshSeconds);
@@ -2033,6 +2046,7 @@ namespace RazerProClickTray
                     k.SetValue("NotifyGameBoostOff", notifyGameBoostOff ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("SyncDisplayRefresh", syncWithDisplayRefreshRate ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("StartMinimized", startMinimized ? 1 : 0, RegistryValueKind.DWord);
+                    k.SetValue("TrayHintShown", trayHintShown ? 1 : 0, RegistryValueKind.DWord);
                     k.SetValue("ChromaEffect", preferredChromaEffect, RegistryValueKind.DWord);
                     k.SetValue("ChromaColor", preferredChromaColor.ToArgb(), RegistryValueKind.DWord);
                     k.SetValue("ChromaBrightness", preferredChromaBrightness, RegistryValueKind.DWord);
@@ -2117,7 +2131,11 @@ namespace RazerProClickTray
 
         private bool QueryAutoStartRegistry()
         {
-            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunRegPath, false)) return k != null && !string.IsNullOrEmpty(k.GetValue(RunValueName) as string); }
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunRegPath, false))
+                    return k != null && (!string.IsNullOrEmpty(k.GetValue(RunValueName) as string) || !string.IsNullOrEmpty(k.GetValue(LegacyRunValueName) as string));
+            }
             catch { return false; }
         }
 
@@ -2129,6 +2147,7 @@ namespace RazerProClickTray
                 using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunRegPath, true))
                 {
                     if (k == null) return;
+                    k.DeleteValue(LegacyRunValueName, false);
                     if (enable) { if (!string.Equals(k.GetValue(RunValueName) as string, val, StringComparison.Ordinal)) k.SetValue(RunValueName, val, RegistryValueKind.String); }
                     else k.DeleteValue(RunValueName, false);
                 }
@@ -2136,7 +2155,7 @@ namespace RazerProClickTray
                 if (autoStartTopItem != null) autoStartTopItem.Checked = cachedAutoStartEnabled;
                 if (autoStartSubItem != null) autoStartSubItem.Checked = cachedAutoStartEnabled;
             }
-            catch (Exception ex) { MessageBox.Show("Failed to update Auto-Start setting:\n" + ex.Message, "Razer Pro Click V2 Tool", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            catch (Exception ex) { MessageBox.Show("Failed to update Auto-Start setting:\n" + ex.Message, "OpenProClickV2", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         public void SetManualDesktopPollingRate(int rate, bool refreshUi = true)
