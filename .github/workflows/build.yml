@@ -14,7 +14,7 @@ jobs:
       - name: Build Windows App, GUI Setup Installer & Portable ZIP
         shell: powershell
         run: |
-          .\build_windows.ps1 -OutDir dist
+          .\windows\build_windows.ps1 -OutDir dist
           Copy-Item dist\OpenProClickV2-Setup-win-x64.exe dist\OpenProClickV2-v1.1.0-Setup-win-x64.exe
           New-Item -ItemType Directory -Path dist\portable -Force | Out-Null
           Copy-Item dist\OpenProClickV2.exe dist\portable\OpenProClickV2.exe
@@ -37,14 +37,12 @@ jobs:
       - name: Build Apple Silicon (arm64) & Universal (arm64 + x86_64) DMG Installers & ZIPs
         working-directory: macos
         run: |
-          chmod +x build_macos_arm64.sh package_macos_dmg.sh
-          ./build_macos_arm64.sh arm64
-          ./package_macos_dmg.sh OpenProClickV2.app ../OpenProClickV2-v1.1.0-Setup-macos-arm64.dmg
+          chmod +x build_macos.sh
+          ./build_macos.sh arm64 ../OpenProClickV2-v1.1.0-Setup-macos-arm64.dmg
           ditto -c -k --sequesterRsrc --keepParent OpenProClickV2.app ../OpenProClickV2-v1.1.0-macos-arm64.zip
 
-          ./build_macos_arm64.sh universal
+          ./build_macos.sh universal ../OpenProClickV2-v1.1.0-Setup-macos-universal.dmg
           file OpenProClickV2.app/Contents/MacOS/OpenProClickV2
-          ./package_macos_dmg.sh OpenProClickV2.app ../OpenProClickV2-v1.1.0-Setup-macos-universal.dmg
           ditto -c -k --sequesterRsrc --keepParent OpenProClickV2.app ../OpenProClickV2-v1.1.0-macos-universal.zip
 
       - name: Upload macOS Apple Silicon (ARM64) Artifacts
@@ -71,8 +69,8 @@ jobs:
       - name: Verify Python Syntax & Build Linux .deb, .run, and .zip Packages
         run: |
           python3 -m py_compile linux/openproclickv2.py
-          chmod +x linux/build_linux_packages.sh linux/install_linux.sh linux/uninstall_linux.sh
-          ./linux/build_linux_packages.sh dist 1.1.0
+          chmod +x linux/build_linux.sh linux/install_linux.sh
+          ./linux/build_linux.sh dist 1.1.0
           dpkg-deb --info dist/openproclickv2_1.1.0_all.deb
           dpkg-deb --contents dist/openproclickv2_1.1.0_all.deb
 

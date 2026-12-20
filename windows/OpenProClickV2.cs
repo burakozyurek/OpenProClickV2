@@ -1325,16 +1325,12 @@ namespace RazerProClickTray
 
         private void PromptExe(bool isExclude)
         {
-            using (OpenFileDialog ofd = new OpenFileDialog { Filter = "Executable Files (*.exe)|*.exe", Title = isExclude ? "Select an App (.exe) to Exclude from Game Mode" : "Select a Game (.exe) for Automatic 1000 Hz" })
-            {
-                if (ofd.ShowDialog(this) != DialogResult.OK) return;
-                string proc = Path.GetFileNameWithoutExtension(ofd.FileName);
-                if (string.IsNullOrEmpty(proc)) return;
-                if (isExclude) { stagedCustomGames.Remove(proc); stagedExcludedApps.Add(proc); }
-                else { stagedExcludedApps.Remove(proc); stagedCustomGames.Add(proc); }
-                customGamesModified = excludedAppsModified = true;
-                MarkPending((isExclude ? "Excluded " : "Added ") + proc + ".exe \u2014 click Apply to save");
-            }
+            string proc = TrayApplicationContext.PickExeProcessName(this, isExclude);
+            if (string.IsNullOrEmpty(proc)) return;
+            if (isExclude) { stagedCustomGames.Remove(proc); stagedExcludedApps.Add(proc); }
+            else { stagedExcludedApps.Remove(proc); stagedCustomGames.Add(proc); }
+            customGamesModified = excludedAppsModified = true;
+            MarkPending((isExclude ? "Excluded " : "Added ") + proc + ".exe \u2014 click Apply to save");
         }
 
         private void InitializeDashboardUi()
@@ -1965,17 +1961,22 @@ namespace RazerProClickTray
             SavePreferences();
         }
 
+        public static string PickExeProcessName(IWin32Window owner, bool isExclude)
+        {
+            using (OpenFileDialog ofd = new OpenFileDialog { Filter = "Executable Files (*.exe)|*.exe", Title = isExclude ? "Select an App (.exe) to Exclude from Game Mode" : "Select a Game (.exe) for Automatic 1000 Hz" })
+            {
+                if ((owner != null ? ofd.ShowDialog(owner) : ofd.ShowDialog()) != DialogResult.OK) return null;
+                return Path.GetFileNameWithoutExtension(ofd.FileName);
+            }
+        }
+
         private void PromptExe(bool isExclude)
         {
-            using (OpenFileDialog ofd = new OpenFileDialog { Filter = "Executable Files (*.exe)|*.exe", Title = isExclude ? "Select a Desktop App (.exe) to Never Trigger Game Boost" : "Select a Game Executable to Trigger 1000 Hz Polling Rate" })
-            {
-                if (ofd.ShowDialog() != DialogResult.OK) return;
-                string proc = Path.GetFileNameWithoutExtension(ofd.FileName);
-                if (string.IsNullOrEmpty(proc)) return;
-                if (isExclude) { customGameExecutables.Remove(proc); excludedAppExecutables.Add(proc); }
-                else { excludedAppExecutables.Remove(proc); customGameExecutables.Add(proc); }
-                ReEvaluateGames();
-            }
+            string proc = PickExeProcessName(null, isExclude);
+            if (string.IsNullOrEmpty(proc)) return;
+            if (isExclude) { customGameExecutables.Remove(proc); excludedAppExecutables.Add(proc); }
+            else { excludedAppExecutables.Remove(proc); customGameExecutables.Add(proc); }
+            ReEvaluateGames();
         }
 
         private void OnForegroundWindowChanged(IntPtr hook, uint ev, IntPtr hwnd, int idObj, int idChild, uint thr, uint time)

@@ -7,19 +7,19 @@ RAW_OUT="${1:-${REPO_ROOT}/dist}"
 mkdir -p "${RAW_OUT}"
 OUT_DIR="$(cd "${RAW_OUT}" && pwd)"
 VERSION="${2:-1.1.0}"
+
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
-# 1. Build universal self-extracting .run installer (Fedora / Arch / Ubuntu / Debian / openSUSE)
+# 1. Universal self-extracting .run installer
 RUN_STAGE="${WORK_DIR}/run_stage"
 mkdir -p "${RUN_STAGE}/icons"
 cp "${SCRIPT_DIR}/openproclickv2.py" "${RUN_STAGE}/"
 cp "${SCRIPT_DIR}/99-razer-proclickv2.rules" "${RUN_STAGE}/"
 cp "${SCRIPT_DIR}/install_linux.sh" "${RUN_STAGE}/"
-cp "${SCRIPT_DIR}/uninstall_linux.sh" "${RUN_STAGE}/"
 cp "${REPO_ROOT}/README.md" "${RUN_STAGE}/"
 cp "${REPO_ROOT}/assets/icons"/icon-*.png "${RUN_STAGE}/icons/"
-chmod +x "${RUN_STAGE}/openproclickv2.py" "${RUN_STAGE}/install_linux.sh" "${RUN_STAGE}/uninstall_linux.sh"
+chmod +x "${RUN_STAGE}/openproclickv2.py" "${RUN_STAGE}/install_linux.sh"
 
 PAYLOAD_TGZ="${WORK_DIR}/payload.tar.gz"
 tar -czf "${PAYLOAD_TGZ}" -C "${RUN_STAGE}" .
@@ -34,9 +34,9 @@ trap 'rm -rf "${TMP_EXTRACT}"' EXIT
 
 ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/ {print NR + 1; exit 0; }' "$0")"
 tail -n +"${ARCHIVE_LINE}" "$0" | base64 -d | tar -xz -C "${TMP_EXTRACT}"
-bash "${TMP_EXTRACT}/install_linux.sh"
+bash "${TMP_EXTRACT}/install_linux.sh" "$@"
 
-if [[ "${1:-}" != "--no-launch" ]] && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+if [[ "${1:-}" != "--no-launch" && "${1:-}" != "--uninstall" ]] && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
   nohup "${HOME}/.local/bin/openproclickv2" --gui >/dev/null 2>&1 &
 fi
 exit 0
@@ -46,7 +46,7 @@ base64 "${PAYLOAD_TGZ}" >> "${OUT_RUN}"
 chmod +x "${OUT_RUN}"
 echo "Built Linux self-extracting setup: ${OUT_RUN}"
 
-# 2. Build Debian / Ubuntu / Mint / Pop!_OS .deb package (amd64 & arm64)
+# 2. Debian / Ubuntu / Mint / Pop!_OS .deb package
 if command -v dpkg-deb >/dev/null 2>&1; then
   DEB_ROOT="${WORK_DIR}/deb_pkg"
   mkdir -p "${DEB_ROOT}/DEBIAN" \
@@ -116,7 +116,7 @@ EOF
   echo "Built Debian/Ubuntu package: ${OUT_DEB}"
 fi
 
-# 3. Build portable .zip archive
+# 3. Portable .zip archive
 OUT_ZIP="${OUT_DIR}/OpenProClickV2-v${VERSION}-linux.zip"
 (cd "${RUN_STAGE}" && zip -qr "${OUT_ZIP}" .)
 echo "Built Linux portable archive: ${OUT_ZIP}"

@@ -1,5 +1,6 @@
 *.log
 *.tmp
+*.exe
 *.zip
 *.dmg
 *.deb
@@ -9,5 +10,3 @@ dist/
 scratch/
 scratch_rel/
 macos/OpenProClickV2.app/
-OpenProClickV2.exe
-OpenProClickV2-Setup-win-x64.exe

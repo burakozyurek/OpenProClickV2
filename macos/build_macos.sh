@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "${SCRIPT_DIR}"
+
 APP_NAME="OpenProClickV2"
 APP_BUNDLE="${APP_NAME}.app"
 MACOS_DIR="${APP_BUNDLE}/Contents/MacOS"
 RES_DIR="${APP_BUNDLE}/Contents/Resources"
 ICON_SRC_DIR="../assets/icons"
 MODE="${1:-universal}" # "arm64", "x86_64", or "universal"
+OUT_DMG="${2:-}"       # Optional path to also package a .dmg installer
 
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${MACOS_DIR}" "${RES_DIR}"
@@ -57,3 +61,42 @@ EOF
 
 codesign --force --deep --sign - "${APP_BUNDLE}" >/dev/null 2>&1 || true
 echo "Built ${APP_BUNDLE} (${MODE})"
+
+if [[ -n "${OUT_DMG}" ]]; then
+  STAGE_DIR="$(mktemp -d)"
+  trap 'rm -rf "${STAGE_DIR}"' EXIT
+  ditto "${APP_BUNDLE}" "${STAGE_DIR}/OpenProClickV2.app"
+  ln -s /Applications "${STAGE_DIR}/Applications"
+
+  cat > "${STAGE_DIR}/Install OpenProClickV2.command" << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+SRC_APP="$(cd "$(dirname "$0")" && pwd)/OpenProClickV2.app"
+killall OpenProClickV2 >/dev/null 2>&1 || true
+sleep 0.3
+DEST_DIR="/Applications"
+if [[ ! -w "/Applications" ]]; then DEST_DIR="${HOME}/Applications"; mkdir -p "${DEST_DIR}"; fi
+DEST_APP="${DEST_DIR}/OpenProClickV2.app"
+rm -rf "${DEST_APP}"
+ditto "${SRC_APP}" "${DEST_APP}"
+xattr -dr com.apple.quarantine "${DEST_APP}" >/dev/null 2>&1 || true
+echo "Installed to ${DEST_APP}"
+open "${DEST_APP}" --args --gui
+EOF
+  chmod +x "${STAGE_DIR}/Install OpenProClickV2.command"
+
+  cat > "${STAGE_DIR}/Uninstall OpenProClickV2.command" << 'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+killall OpenProClickV2 >/dev/null 2>&1 || true
+rm -rf "/Applications/OpenProClickV2.app" "${HOME}/Applications/OpenProClickV2.app"
+rm -f "${HOME}/Library/LaunchAgents/com.burakozyurek.openproclickv2.plist"
+defaults delete com.burakozyurek.openproclickv2 >/dev/null 2>&1 || true
+echo "OpenProClickV2 has been removed."
+EOF
+  chmod +x "${STAGE_DIR}/Uninstall OpenProClickV2.command"
+
+  rm -f "${OUT_DMG}"
+  hdiutil create -volname "OpenProClickV2" -srcfolder "${STAGE_DIR}" -ov -format UDZO "${OUT_DMG}" >/dev/null
+  echo "Built macOS installer DMG: ${OUT_DMG}"
+fi

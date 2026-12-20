@@ -59,21 +59,20 @@ Download the installer for your operating system from [**GitHub Releases**](http
 ### Windows (`PowerShell` — Zero External Dependencies)
 Uses the preinstalled Windows `.NET Framework 4.x` C# compiler (`csc.exe`):
 ```powershell
-.\build_windows.ps1
+.\windows\build_windows.ps1
 ```
-Outputs both `OpenProClickV2.exe` and `OpenProClickV2-Setup-win-x64.exe`.
+Outputs `OpenProClickV2.exe` and `OpenProClickV2-Setup-win-x64.exe` into `dist/`.
 
 ### macOS (`Xcode Command Line Tools` — `xcode-select --install`)
 ```bash
 cd macos
-chmod +x build_macos_arm64.sh package_macos_dmg.sh
-./build_macos_arm64.sh universal
-./package_macos_dmg.sh OpenProClickV2.app ../OpenProClickV2-Setup-macos-universal.dmg
+chmod +x build_macos.sh
+./build_macos.sh universal ../dist/OpenProClickV2-Setup-macos-universal.dmg
 ```
 
 ### Linux (`bash`)
 ```bash
-chmod +x linux/build_linux_packages.sh
-./linux/build_linux_packages.sh dist 1.1.0
+chmod +x linux/build_linux.sh
+./linux/build_linux.sh dist 1.1.0
 ```
-Outputs `openproclickv2_1.1.0_all.deb`, `OpenProClickV2-v1.1.0-Setup-linux.run`, and `OpenProClickV2-v1.1.0-linux.zip` in `dist/`.
+Outputs `openproclickv2_1.1.0_all.deb`, `OpenProClickV2-v1.1.0-Setup-linux.run`, and `OpenProClickV2-v1.1.0-linux.zip` into `dist/`.
