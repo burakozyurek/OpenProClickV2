@@ -3,10 +3,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-OUT_DIR="${1:-${REPO_ROOT}/dist}"
+RAW_OUT="${1:-${REPO_ROOT}/dist}"
+mkdir -p "${RAW_OUT}"
+OUT_DIR="$(cd "${RAW_OUT}" && pwd)"
 VERSION="${2:-1.1.0}"
-
-mkdir -p "${OUT_DIR}"
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "${WORK_DIR}"' EXIT
 
